@@ -1,0 +1,44 @@
+package org.fossify.messages.helpers
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Las últimas notificaciones que ha visto el lector (WhatsApp no deja leer su historial), para la pantalla de casa. */
+object CasaHistorial {
+    private const val MAX = 300
+
+    /** [clave] identifica la conversación (`paquete|chat`) o la app (`@paquete`); [app] es el nombre que se muestra. */
+    data class Entrada(
+        val t: Long, val clave: String, val app: String, val chat: String, val quien: String, val texto: String,
+        val grupo: Boolean, val enviado: Boolean
+    )
+
+    private fun fichero(c: Context) = File(c.applicationContext.filesDir, "casa_historial.json")
+
+    @Synchronized
+    fun todas(c: Context): List<Entrada> {
+        val a = runCatching { JSONArray(fichero(c).readText()) }.getOrDefault(JSONArray())
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Entrada(o.optLong("t"), o.optString("clave").ifEmpty { "com.whatsapp|" + o.optString("chat") }, o.optString("app").ifEmpty { "WhatsApp" }, o.optString("chat"), o.optString("quien"), o.optString("texto"), o.optBoolean("grupo"), o.optBoolean("sms"))
+        }
+    }
+
+    @Synchronized
+    fun anadir(c: Context, e: Entrada) {
+        val lista = todas(c).toMutableList().apply { add(e) }.takeLast(MAX)
+        val a = JSONArray()
+        lista.forEach {
+            a.put(JSONObject().put("t", it.t).put("clave", it.clave).put("app", it.app).put("chat", it.chat).put("quien", it.quien).put("texto", it.texto)
+                .put("grupo", it.grupo).put("sms", it.enviado))
+        }
+        runCatching { fichero(c).writeText(a.toString()) }
+    }
+
+    @Synchronized
+    fun borrar(c: Context) {
+        fichero(c).delete()
+    }
+}

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?android:attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="@dimen/activity_margin"
+    android:paddingVertical="@dimen/small_margin">
+
+    <ImageView
+        android:id="@+id/casa_app_icon"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:contentDescription="@null" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/activity_margin"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <org.fossify.commons.views.MyTextView
+            android:id="@+id/casa_app_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <org.fossify.commons.views.MyTextView
+            android:id="@+id/casa_app_sub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:alpha="0.7"
+            android:textSize="@dimen/smaller_text_size" />
+
+    </LinearLayout>
+
+    <org.fossify.commons.views.MyTextView
+        android:id="@+id/casa_app_agenda"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:padding="@dimen/small_margin"
+        android:text="@string/casa_apps_add_contact"
+        android:textStyle="bold" />
+
+    <org.fossify.commons.views.MyMaterialSwitch
+        android:id="@+id/casa_app_switch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content" />
+
+</LinearLayout>

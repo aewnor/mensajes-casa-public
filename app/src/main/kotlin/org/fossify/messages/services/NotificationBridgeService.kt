@@ -1,0 +1,169 @@
+package org.fossify.messages.services
+
+import android.app.Notification
+import android.app.Person
+import android.app.RemoteInput
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Parcelable
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.messages.helpers.CasaConfig
+import org.fossify.messages.helpers.CasaHistorial
+import org.fossify.messages.helpers.CasaRegistro
+import org.fossify.messages.helpers.CasaSms
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Lee las notificaciones de las apps que el usuario elige (WhatsApp, Telegram, Signal… o cualquier otra) y las pasa a la
+ * bandeja como SMS de un número propio. Hay dos tipos:
+ *  - de chat (MessagingStyle): cada conversación (`paquete|chat`) se apunta en el historial y se puede activar; todas salen
+ *    del número de la app, y lo que el coche le escriba vuelve a la última conversación con el botón «Responder» de la
+ *    propia notificación;
+ *  - genéricas: `«app: título – texto»`, un número por app, sin respuesta.
+ * Las notificaciones de esta misma app se ignoran para no entrar en bucle (cada SMS insertado genera una).
+ */
+class NotificationBridgeService : NotificationListenerService() {
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val paquete = sbn.packageName
+        val n = sbn.notification
+        val prueba = paquete == packageName && n.extras.getBoolean(EXTRA_PRUEBA) && System.currentTimeMillis() < pruebaHasta
+        if (paquete == packageName && !prueba) return
+        if (n.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT) != 0) return
+        if (n.category in CATEGORIAS_IGNORADAS) return
+        val x = n.extras
+        val cfg = CasaConfig(this)
+        cfg.migrar()
+        val mensajes = x.getParcelableArray(Notification.EXTRA_MESSAGES)
+        val esChat = mensajes != null
+        val titulo = (x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: x.getCharSequence(Notification.EXTRA_TITLE))
+            ?.toString()?.trim().orEmpty()
+        if (titulo.isEmpty() && !esChat) return
+        // una app nueva con notificaciones de chat sale arriba en la pantalla de apps
+        if (cfg.appVista(paquete)) CasaRegistro.anotar(this, "notificaciones: nueva app ${etiqueta(paquete)}")
+        val activa = prueba || cfg.appActiva(paquete)
+        if (!activa) return // sin permiso de la app no se guarda nada de su contenido
+        if (esChat) chat(cfg, paquete, n, titulo, mensajes!!, prueba) else generica(cfg, paquete, x, titulo)
+    }
+
+    private fun puedePasar(cfg: CasaConfig, prueba: Boolean) =
+        prueba || (cfg.puente && CasaSms.puedePasar(this, cfg) && CasaSms.esPredeterminada(this))
+
+    private fun chat(cfg: CasaConfig, paquete: String, n: Notification, titulo: String, mensajes: Array<Parcelable>, prueba: Boolean) {
+        val x = n.extras
+        // WhatsApp mete marcas de dirección invisibles y «(3 mensajes)»: sin limpiar, el mismo chat saldría repetido
+        val nombre = CasaConfig.nombreLimpio(titulo).ifEmpty { return }
+        val clave = "$paquete|$nombre"
+        val app = etiqueta(paquete)
+        val grupo = x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
+        val yo = x.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)?.toString()
+        accionResponder(n)?.let { acciones[clave] = it }
+
+        val nuevos = ArrayList<Triple<Long, String, String>>()
+        for (p: Parcelable in mensajes) {
+            val b = p as? Bundle ?: continue
+            val texto = b.getCharSequence("text")?.toString() ?: continue
+            val t = b.getLong("time")
+            val quien = (b.getCharSequence("sender") ?: b.getParcelable("sender_person", Person::class.java)?.name)?.toString()
+            // sin remitente (o el propio usuario) = lo que ha escrito él
+            if (quien == null || quien == yo) continue
+            if (vistos.putIfAbsent("$clave|$t|$texto", System.currentTimeMillis()) != null) continue
+            nuevos.add(Triple(t, quien, texto))
+        }
+        // olvidar solo lo viejo: vaciarlo de golpe hacía que los mensajes que repite la notificación volvieran al historial
+        if (vistos.size > 600) vistos.entries.removeIf { System.currentTimeMillis() - it.value > OLVIDAR_MS }
+        if (nuevos.isEmpty()) return
+
+        cfg.chatVisto(clave) // apunta el chat aunque no se pase: así sale en la pantalla
+        // todos los mensajes de la app salen del mismo número (el contacto «WhatsApp», «Telegram»…); la respuesta va a la última conversación
+        val numero = cfg.chatVisto("@$paquete")
+        if (numero.isEmpty()) CasaRegistro.anotar(this, "notificaciones: no quedan números libres para «$app»")
+        cfg.ultimaConversacion(paquete, clave)
+        val pasar = numero.isNotEmpty() && (prueba || cfg.chatActivo(clave)) && puedePasar(cfg, prueba)
+        ensureBackgroundThread {
+            nuevos.forEachIndexed { i, (t, quien, texto) ->
+                // una notificación repite los mensajes anteriores: solo los recientes y no más de tres
+                var va = pasar && i < MAX_POR_AVISO && (prueba || System.currentTimeMillis() - t < RECIENTE_MS)
+                if (va) {
+                    val corto = if (texto.length > 300) texto.substring(0, 300) + "…" else texto
+                    va = CasaSms.insertar(this, numero, if (grupo) "$nombre, $quien: $corto" else "$quien: $corto") == CasaSms.OK
+                }
+                CasaHistorial.anadir(this, CasaHistorial.Entrada(t, clave, app, nombre, quien, texto, grupo, va))
+            }
+        }
+    }
+
+    private fun generica(cfg: CasaConfig, paquete: String, x: Bundle, titulo: String) {
+        val texto = (x.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+        if (titulo.isEmpty() && texto.isEmpty()) return
+        val app = etiqueta(paquete)
+        val clave = "@$paquete"
+        val ahora = System.currentTimeMillis()
+        val huella = "$paquete|$titulo|$texto"
+        if (ahora - (genericas[huella] ?: 0) < DEDUPLICAR_MS) return
+        genericas[huella] = ahora
+        if (genericas.size > 300) genericas.entries.removeIf { ahora - it.value > DEDUPLICAR_MS }
+        val numero = cfg.chatVisto(clave)
+        val pasar = numero.isNotEmpty() && puedePasar(cfg, false)
+        val cuerpo = "$app: $titulo" + if (texto.isNotEmpty()) " – $texto" else ""
+        val corto = if (cuerpo.length > 300) cuerpo.substring(0, 300) + "…" else cuerpo
+        ensureBackgroundThread {
+            val va = pasar && CasaSms.insertar(this, numero, corto) == CasaSms.OK
+            CasaHistorial.anadir(this, CasaHistorial.Entrada(ahora, clave, app, app, titulo, texto, false, va))
+        }
+    }
+
+    private fun accionResponder(n: Notification): Notification.Action? =
+        n.actions?.firstOrNull { a -> a.remoteInputs?.isNotEmpty() == true }
+
+    private fun etiqueta(paquete: String): String = etiquetaDe(this, paquete)
+
+    companion object {
+        const val EXTRA_PRUEBA = "es.sergi.mensajescasa.PRUEBA"
+
+        /** La notificación de prueba solo se acepta mientras dure esta ventana (la abre el botón de prueba). */
+        @Volatile
+        var pruebaHasta = 0L
+
+        private val CATEGORIAS_IGNORADAS = setOf(
+            Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_SERVICE,
+            Notification.CATEGORY_CALL, Notification.CATEGORY_STATUS
+        )
+        private const val MAX_POR_AVISO = 3
+        private const val RECIENTE_MS = 120_000L
+        private const val DEDUPLICAR_MS = 60_000L
+        private const val OLVIDAR_MS = 6 * 3600_000L
+        private val vistos = ConcurrentHashMap<String, Long>()
+        private val genericas = ConcurrentHashMap<String, Long>()
+
+        /** Conversación (`paquete|chat`) → su acción «Responder» (vale mientras la app mantenga la notificación). */
+        private val acciones = ConcurrentHashMap<String, Notification.Action>()
+
+        fun etiquetaDe(c: Context, paquete: String): String = runCatching {
+            val pm = c.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(paquete, PackageManager.ApplicationInfoFlags.of(0))).toString()
+        }.getOrDefault(paquete)
+
+        /** Responde a la conversación [clave] (`paquete|chat`). Devuelve qué pasó, para el registro y la pantalla. */
+        fun responder(c: Context, clave: String, texto: String): String {
+            if (clave.startsWith("@")) return "las notificaciones genéricas no se pueden responder"
+            val a = acciones[clave] ?: return "su aviso ya no está: no se envió"
+            return try {
+                val ris = a.remoteInputs
+                val res = Bundle()
+                ris.forEach { res.putCharSequence(it.resultKey, texto) }
+                val i = Intent()
+                RemoteInput.addResultsToIntent(ris, i, res)
+                a.actionIntent.send(c, 0, i)
+                "enviado"
+            } catch (e: Exception) {
+                acciones.remove(clave)
+                "falló: $e"
+            }
+        }
+    }
+}

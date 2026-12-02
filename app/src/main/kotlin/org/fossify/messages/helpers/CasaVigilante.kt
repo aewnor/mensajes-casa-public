@@ -1,0 +1,180 @@
+package org.fossify.messages.helpers
+
+import android.content.Context
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Handler
+import android.os.HandlerThread
+import android.provider.Telephony
+import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.messages.services.NotificationBridgeService
+
+/**
+ * Lo que dicta el Tesla: escribe su mensaje en la bandeja de SMS (perfil MAP) y esta app, que es la de SMS predeterminada, lo
+ * ve. Si va a un número de chat de WhatsApp, se envía a ese chat; si no, y hay una pregunta pendiente (menos de 30 min) y un
+ * webhook, la respuesta va a Home Assistant con el id de la pregunta (una sola respuesta por pregunta).
+ */
+object CasaVigilante {
+    private const val PREFS = "casa"
+    private const val VALIDEZ_MS = 30 * 60_000L
+    private val SALIENTES = setOf(
+        Telephony.Sms.MESSAGE_TYPE_SENT, Telephony.Sms.MESSAGE_TYPE_OUTBOX, Telephony.Sms.MESSAGE_TYPE_FAILED, Telephony.Sms.MESSAGE_TYPE_QUEUED
+    )
+    private var hilo: HandlerThread? = null
+    private var observador: ContentObserver? = null
+
+    private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Guarda la pregunta que espera respuesta y quién la hizo: solo vale lo que se le responda a ese remitente. */
+    fun guardarPregunta(c: Context, id: String, de: String) {
+        prefs(c).edit().putString("id", id).putString("de", de).putLong("hora", System.currentTimeMillis()).apply()
+        ensureBackgroundThread { CasaHa.preguntaPendiente(c, id) }
+    }
+
+    @Synchronized
+    fun iniciar(c: Context) {
+        if (observador != null) return
+        val app = c.applicationContext
+        val h = HandlerThread("casa-vigilante").also { it.start() }
+        hilo = h
+        observador = object : ContentObserver(Handler(h.looper)) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                revisar(app)
+            }
+        }
+        try {
+            app.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observador!!)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun ultimaFila(c: Context): Long =
+        runCatching {
+            c.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID), null, null, "_id DESC LIMIT 1")
+                ?.use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        }.getOrNull() ?: 0L
+
+    @Synchronized
+    private fun revisar(c: Context) {
+        val p = prefs(c)
+        // punto de partida: lo guardado, o la última fila actual la primera vez
+        val desde = p.getLong("desde", -1).let { if (it < 0) ultimaFila(c) else it }
+        val salientes = ArrayList<Pair<String, String>>()
+        var max = desde
+        runCatching {
+            c.contentResolver.query(
+                Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.TYPE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+                "_id > ?", arrayOf(desde.toString()), "_id ASC"
+            )?.use {
+                while (it.moveToNext()) {
+                    max = maxOf(max, it.getLong(0))
+                    val texto = it.getString(3)?.trim().orEmpty()
+                    // los borradores no son mensajes: escribir a medias en un chat no debe mandar nada
+                    if (it.getInt(1) in SALIENTES && texto.isNotEmpty()) {
+                        salientes.add(Pair(it.getString(2).orEmpty(), texto))
+                    }
+                }
+            }
+        }
+        p.edit().putLong("desde", max).apply()
+        salientes.forEach { saliente(c, it.first, it.second) }
+        marcarEnviados(c)
+    }
+
+    /**
+     * Lo que el coche escribe a un número ficticio no sale por la red, así que Android lo da por fallido («no enviado, toca para
+     * volver a intentarlo»): se deja como enviado. El stack Bluetooth puede marcarlo como fallido después de que se vea la fila,
+     * por eso se mira en cada cambio de la bandeja.
+     */
+    private fun marcarEnviados(c: Context) {
+        runCatching {
+            val v = android.content.ContentValues().apply { put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT) }
+            c.contentResolver.update(
+                Telephony.Sms.CONTENT_URI, v,
+                // termina en 900000 + tres cifras: «%900000%» también cogía móviles reales como 690 000 012
+                "${Telephony.Sms.ADDRESS} LIKE ? AND ${Telephony.Sms.TYPE} IN (?, ?, ?)",
+                arrayOf("%900000___",Telephony.Sms.MESSAGE_TYPE_FAILED.toString(), Telephony.Sms.MESSAGE_TYPE_OUTBOX.toString(),
+                    Telephony.Sms.MESSAGE_TYPE_QUEUED.toString())
+            )
+        }
+    }
+
+    /** Lo que escribe el coche: a un chat de WhatsApp si el número es de uno, y si no al webhook. */
+    private fun saliente(c: Context, de: String, texto: String) {
+        val cfg = CasaConfig(c)
+        var chat = cfg.chatDe(de)
+        if (chat != null && chat.startsWith("@")) {
+            // número de una app: la respuesta va a la última conversación que escribió
+            val ultima = cfg.ultimaConversacion(chat.substring(1))
+            if (ultima == null) {
+                cfg.ultimoAviso("respuesta a ${chat.substring(1)}: no hay ninguna conversación reciente, no se envió")
+                return
+            }
+            chat = ultima
+        }
+        if (chat != null) {
+            val t = texto.replaceFirstChar { it.uppercase() }
+            ensureBackgroundThread {
+                val r = NotificationBridgeService.responder(c, chat, t)
+                cfg.ultimoAviso("respuesta a «${chat.substringAfter('|')}»: $r")
+            }
+            return
+        }
+        // 2) contacto de comando: va a HA con su id, sin tocar la pregunta pendiente
+        cfg.contactoDe(de)?.let { k ->
+            val t = (k.prefijo + " " + texto).trim()
+            ensureBackgroundThread {
+                val r = enviarComando(c, k, de, t)
+                cfg.ultimoAviso("comando «$t» para ${k.nombre} (id ${k.id}): $r")
+                if (k.respuesta) CasaSms.insertar(c, k.numero, "Enviado")
+            }
+            return
+        }
+        // 3) respuesta a la pregunta pendiente
+        val p = prefs(c)
+        val id = p.getString("id", "").orEmpty()
+        if (id.isEmpty() || System.currentTimeMillis() - p.getLong("hora", 0) > VALIDEZ_MS) return
+        // un SMS normal a otra persona no es la respuesta (antes cualquier SMS enviado en esos 30 min se iba a HA)
+        if (!mismoRemitente(p.getString("de", "").orEmpty(), de)) return
+        p.edit().putString("id", "").apply() // una respuesta por pregunta
+        enviarRespuesta(c, id, de, texto)
+    }
+
+    /**
+     * ¿Va a quien hizo la pregunta? Lo que se descarta es un SMS a un número de teléfono de verdad que no es el de la pregunta;
+     * a un remitente de texto («Casa») o sin dirección se acepta, porque no se sabe cómo lo apunta el coche.
+     */
+    private fun mismoRemitente(pregunta: String, de: String): Boolean {
+        val b = CasaConfig.digitos(de)
+        if (b.length < 6) return true
+        return CasaConfig.digitos(pregunta) == b
+    }
+
+    /** La respuesta a una pregunta va a HA como «Mobile App» (evento + sensor) o, en modo heredado, al webhook https. */
+    fun enviarRespuesta(c: Context, id: String, de: String, texto: String): String {
+        val cfg = CasaConfig(c)
+        val resultado = when {
+            cfg.haMobileApp && cfg.haRegistrado ->
+                if (CasaHa.respuesta(c, id, de, texto)) "enviada a Home Assistant" else "no ha salido: queda en cola"
+            else -> "sin registro en Home Assistant: no se envió"
+        }
+        cfg.ultimoAviso("respuesta «$texto» (id $id): $resultado")
+        return resultado
+    }
+
+    /** Un comando dictado a un contacto de comando. */
+    fun enviarComando(c: Context, k: CasaConfig.Contacto, de: String, texto: String): String {
+        val cfg = CasaConfig(c)
+        return when {
+            cfg.haMobileApp && cfg.haRegistrado ->
+                if (CasaHa.comando(c, k.id, k.nombre, de, texto)) "enviado a Home Assistant" else "no ha salido: queda en cola"
+            else -> "sin registro en Home Assistant: no se envió"
+        }
+    }
+
+    /** Al dejar una pregunta: fija desde qué fila se mira. */
+    fun marcarInicio(c: Context) {
+        prefs(c).edit().putLong("desde", ultimaFila(c)).apply()
+    }
+}
