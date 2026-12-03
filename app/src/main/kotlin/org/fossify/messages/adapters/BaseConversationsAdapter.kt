@@ -2,6 +2,7 @@ package org.fossify.messages.adapters
 
 import android.annotation.SuppressLint
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.os.Parcelable
 import android.util.TypedValue
 import android.view.View
@@ -26,6 +27,8 @@ import org.fossify.messages.activities.SimpleActivity
 import org.fossify.messages.databinding.ItemConversationBinding
 import org.fossify.messages.extensions.config
 import org.fossify.messages.extensions.getAllDrafts
+import org.fossify.messages.helpers.CasaConfig
+import org.fossify.messages.helpers.CasaContactos
 import org.fossify.messages.models.Conversation
 
 @Suppress("LeakingThis")
@@ -196,7 +199,7 @@ abstract class BaseConversationsAdapter(
             val placeholder = if (conversation.isGroupConversation) {
                 SimpleContactsHelper(activity).getColoredGroupIcon(conversation.title)
             } else {
-                null
+                iconoApp(conversation.phoneNumber)
             }
 
             SimpleContactsHelper(activity).loadContactImage(
@@ -206,6 +209,14 @@ abstract class BaseConversationsAdapter(
                 placeholderImage = placeholder
             )
         }
+    }
+
+    // conversaciones de números ficticios: sin foto de contacto, el icono de su app en vez de la letra
+    private val casaCfg by lazy { CasaConfig(activity) }
+    private val iconosApp = HashMap<String, Drawable?>()
+
+    private fun iconoApp(numero: String): Drawable? = iconosApp.getOrPut(numero) {
+        CasaContactos.appDeNumero(activity, casaCfg, numero)?.let { runCatching { activity.packageManager.getApplicationIcon(it) }.getOrNull() }
     }
 
     private fun setupBadgeCount(view: TextView, isUnread: Boolean, count: Int) {

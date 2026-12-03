@@ -81,6 +81,10 @@
     <string name="casa_donate_hint">Opens paypal.me/sergigavilan in the browser. The app has no payment SDK, tracking or network requests of its own for this.</string>
     <string name="casa_based_on">Based on Fossify Messages (GPL-3.0). Mensajes casa is free software.</string>
     <string name="casa_apps_add_contact">+ Contacts</string>
-    <string name="casa_apps_contact_added">«%1$s» added to contacts (%2$s): the car will say "message from %1$s"</string>
+    <string name="casa_apps_contact_exists">There is already a contact with %1$s in your contacts</string>
     <string name="casa_apps_contact_error">Could not add the contact (permission or no free numbers)</string>
+    <string name="casa_tab_real">Real SMS</string>
+    <string name="casa_tab_simulated">Home</string>
+    <string name="casa_mark_tab_read">Mark tab as read</string>
+    <string name="casa_open_app">Open %1$s</string>
 </resources>

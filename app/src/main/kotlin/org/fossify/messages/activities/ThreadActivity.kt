@@ -138,6 +138,9 @@ import org.fossify.messages.extensions.isImageMimeType
 import org.fossify.messages.extensions.launchConversationDetails
 import org.fossify.messages.extensions.markMessageRead
 import org.fossify.messages.extensions.markThreadMessagesRead
+import org.fossify.messages.helpers.CasaConfig
+import org.fossify.messages.helpers.CasaContactos
+import org.fossify.messages.services.NotificationBridgeService
 import org.fossify.messages.extensions.markThreadMessagesUnread
 import org.fossify.messages.extensions.messagesDB
 import org.fossify.messages.extensions.moveMessageToRecycleBin
@@ -377,7 +380,28 @@ class ThreadActivity : SimpleActivity() {
                 participants.size == 1 && participants.first().name == firstPhoneNumber && !isRecycleBin
             findItem(R.id.copy_number).isVisible =
                 participants.size == 1 && !firstPhoneNumber.isNullOrEmpty() && !isRecycleBin
+
+            // chat de una app (WhatsApp, un asistente…): su icono abre la app para seguir allí
+            val app = appDelChat(firstPhoneNumber)
+            findItem(R.id.casa_open_app).apply {
+                isVisible = app != null && !isRecycleBin
+                if (app != null) {
+                    icon = runCatching { packageManager.getApplicationIcon(app) }.getOrNull()
+                    title = getString(R.string.casa_open_app, NotificationBridgeService.etiquetaDe(this@ThreadActivity, app))
+                }
+            }
         }
+    }
+
+    private fun appDelChat(numero: String?): String? {
+        if (numero.isNullOrEmpty() || participants.size != 1) return null
+        return CasaContactos.appDeNumero(this, CasaConfig(this), numero)
+            ?.takeIf { it != packageName && packageManager.getLaunchIntentForPackage(it) != null }
+    }
+
+    private fun abrirApp() {
+        val app = appDelChat(participants.firstOrNull()?.phoneNumbers?.firstOrNull()?.value) ?: return
+        packageManager.getLaunchIntentForPackage(app)?.let { runCatching { startActivity(it) } }
     }
 
     private fun setupOptionsMenu() {
@@ -401,6 +425,7 @@ class ThreadActivity : SimpleActivity() {
             R.id.dial_number -> dialNumber()
             R.id.manage_people -> managePeople()
             R.id.mark_as_unread -> markAsUnread()
+            R.id.casa_open_app -> abrirApp()
             else -> return false
         }
 

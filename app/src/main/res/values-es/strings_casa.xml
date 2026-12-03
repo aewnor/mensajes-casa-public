@@ -81,6 +81,10 @@
     <string name="casa_donate_hint">Abre paypal.me/sergigavilan en el navegador. La app no lleva SDK de pagos, seguimiento ni peticiones de red propias para esto.</string>
     <string name="casa_based_on">Basado en Fossify Messages (GPL-3.0). Mensajes casa es software libre.</string>
     <string name="casa_apps_add_contact">+ Agenda</string>
-    <string name="casa_apps_contact_added">«%1$s» añadido a la agenda (%2$s): el coche dirá «mensaje de %1$s»</string>
+    <string name="casa_apps_contact_exists">Ya hay un contacto con el %1$s en la agenda</string>
     <string name="casa_apps_contact_error">No se pudo añadir el contacto (permiso o sin números libres)</string>
+    <string name="casa_tab_real">SMS reales</string>
+    <string name="casa_tab_simulated">Casa</string>
+    <string name="casa_mark_tab_read">Marcar pestaña como leída</string>
+    <string name="casa_open_app">Abrir %1$s</string>
 </resources>

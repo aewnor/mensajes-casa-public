@@ -29,11 +29,21 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
 
+                <!-- SMS de verdad / mensajes de la app (avisos, chats, asistentes, comandos); se cambia también deslizando -->
+                <com.google.android.material.tabs.TabLayout
+                    android:id="@+id/main_tabs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentTop="true"
+                    android:background="@android:color/transparent"
+                    app:tabGravity="fill"
+                    app:tabMode="fixed" />
+
                 <com.google.android.material.progressindicator.LinearProgressIndicator
                     android:id="@+id/conversations_progress_bar"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_alignParentTop="true"
+                    android:layout_below="@+id/main_tabs"
                     android:indeterminate="true"
                     android:visibility="gone"
                     app:hideAnimationBehavior="outward"
@@ -45,6 +55,7 @@
                     android:id="@+id/no_conversations_placeholder"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_below="@+id/main_tabs"
                     android:layout_centerHorizontal="true"
                     android:layout_marginTop="@dimen/bigger_margin"
                     android:alpha="0.8"
@@ -72,7 +83,8 @@
                 <com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
                     android:id="@+id/conversations_fastscroller"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/main_tabs">
 
                     <org.fossify.commons.views.MyRecyclerView
                         android:id="@+id/conversations_list"

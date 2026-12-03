@@ -10,9 +10,12 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.provider.Telephony
 import android.text.TextUtils
+import android.view.GestureDetector
+import android.view.MotionEvent
 import androidx.appcompat.content.res.AppCompatResources
 import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.adjustAlpha
+import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.appLaunched
 import org.fossify.commons.extensions.appLockManager
 import org.fossify.commons.extensions.applyColorFilter
@@ -46,6 +49,9 @@ import org.fossify.commons.helpers.isQPlus
 import org.fossify.messages.BuildConfig
 import org.fossify.messages.R
 import org.fossify.messages.adapters.ConversationsAdapter
+import org.fossify.messages.helpers.CasaConfig
+import com.google.android.material.tabs.TabLayout
+import kotlin.math.abs
 import org.fossify.messages.adapters.SearchResultsAdapter
 import org.fossify.messages.databinding.ActivityMainBinding
 import org.fossify.messages.extensions.checkAndDeleteOldRecycleBinMessages
@@ -57,6 +63,9 @@ import org.fossify.messages.extensions.getConversations
 import org.fossify.messages.extensions.getMessages
 import org.fossify.messages.extensions.insertOrUpdateConversation
 import org.fossify.messages.extensions.messagesDB
+import org.fossify.messages.extensions.markThreadMessagesRead
+import org.fossify.messages.helpers.CasaContactos
+import org.fossify.commons.extensions.notificationManager
 import org.fossify.messages.helpers.SEARCHED_MESSAGE_ID
 import org.fossify.messages.helpers.THREAD_ID
 import org.fossify.messages.helpers.THREAD_TITLE
@@ -87,6 +96,7 @@ class MainActivity : SimpleActivity() {
         appLaunched(BuildConfig.APPLICATION_ID)
         setupOptionsMenu()
         refreshMenuItems()
+        setupPestanas()
 
         setupEdgeToEdge(padBottomImeAndSystem = listOf(binding.conversationsList))
 
@@ -115,6 +125,8 @@ class MainActivity : SimpleActivity() {
         }
 
         updateTextColors(binding.mainCoordinator)
+        colorearPestanas()
+        ensureBackgroundThread { CasaContactos.ponerIconos(this) }
         binding.searchHolder.setBackgroundColor(getProperBackgroundColor())
 
         val properPrimaryColor = getProperPrimaryColor()
@@ -168,6 +180,7 @@ class MainActivity : SimpleActivity() {
 
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
+                R.id.casa_mark_tab_read -> leerPestana()
                 R.id.show_recycle_bin -> launchRecycleBin()
                 R.id.show_archived -> launchArchivedConversations()
                 R.id.settings -> launchSettings()
@@ -388,10 +401,103 @@ class MainActivity : SimpleActivity() {
         return currAdapter as ConversationsAdapter
     }
 
+    // ---- pestañas «SMS» (de verdad) y «Casa» (lo que deja la app: avisos, chats, asistentes, comandos)
+
+    private var todas = ArrayList<Conversation>()
+    private var ultimaCargaCache = false
+    private var pestana = 0
+    private val ui by lazy { getSharedPreferences("casa_ui", MODE_PRIVATE) }
+
+    private val deslizar by lazy {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                if (e1 == null || binding.mainMenu.isSearchOpen) return false
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+                if (abs(dx) < resources.displayMetrics.density * 80 || abs(dx) < abs(dy) * 2 || abs(vx) < 600) return false
+                val destino = if (dx < 0) 1 else 0
+                if (destino != pestana) binding.mainTabs.getTabAt(destino)?.select()
+                return true
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        deslizar.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun setupPestanas() {
+        pestana = ui.getInt("pestana", 0).coerceIn(0, 1)
+        binding.mainTabs.apply {
+            removeAllTabs()
+            addTab(newTab().setText(R.string.casa_tab_real), pestana == 0)
+            addTab(newTab().setText(R.string.casa_tab_simulated), pestana == 1)
+            addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+                override fun onTabSelected(tab: TabLayout.Tab) {
+                    val antes = pestana
+                    pestana = tab.position
+                    ui.edit().putInt("pestana", pestana).apply()
+                    getOrCreateConversationsAdapter().finishActMode()
+                    setupConversations(todas, ultimaCargaCache)
+                    // entra desde el lado hacia el que se desliza
+                    binding.conversationsList.apply {
+                        translationX = (if (pestana > antes) 1 else -1) * width / 4f
+                        alpha = 0f
+                        animate().translationX(0f).alpha(1f).setDuration(SHORT_ANIMATION_DURATION).start()
+                    }
+                }
+
+                override fun onTabUnselected(tab: TabLayout.Tab) {}
+                override fun onTabReselected(tab: TabLayout.Tab) {}
+            })
+        }
+    }
+
+    private fun colorearPestanas() {
+        val texto = getProperTextColor()
+        val primario = getProperPrimaryColor()
+        binding.mainTabs.setTabTextColors(texto.adjustAlpha(0.6f), primario)
+        binding.mainTabs.setSelectedTabIndicatorColor(primario)
+    }
+
+    /** Sin leer en cada pestaña, como insignia (así se ve si hay algo nuevo en la otra). */
+    private fun marcarSinLeer(simulado: Map<Boolean, List<Conversation>>) {
+        listOf(false, true).forEachIndexed { i, sim ->
+            val tab = binding.mainTabs.getTabAt(i) ?: return@forEachIndexed
+            val n = simulado[sim].orEmpty().count { !it.read }
+            if (n > 0) tab.orCreateBadge.apply {
+                number = n
+                backgroundColor = getProperPrimaryColor()
+                badgeTextColor = getProperPrimaryColor().getContrastColor()
+            } else tab.removeBadge()
+        }
+    }
+
+    /** Marca como leídas todas las conversaciones de la pestaña que se ve (los avisos de «Casa» se acumulan). */
+    private fun leerPestana() {
+        val cfg = CasaConfig(this)
+        val sinLeer = todas.filter { !it.read && cfg.esSimulado(it.phoneNumber) == (pestana == 1) }
+        if (sinLeer.isEmpty()) return
+        ensureBackgroundThread {
+            sinLeer.forEach {
+                markThreadMessagesRead(it.threadId)
+                notificationManager.cancel(it.threadId.hashCode())
+            }
+            runOnUiThread { initMessenger() }
+        }
+    }
+
     private fun setupConversations(
-        conversations: ArrayList<Conversation>,
+        todasLasConversaciones: ArrayList<Conversation>,
         cached: Boolean = false,
     ) {
+        todas = todasLasConversaciones
+        ultimaCargaCache = cached
+        val cfg = CasaConfig(this)
+        val porTipo = todasLasConversaciones.groupBy { cfg.esSimulado(it.phoneNumber) }
+        marcarSinLeer(porTipo)
+        val conversations = ArrayList(porTipo[pestana == 1].orEmpty())
         val sortedConversations = conversations
             .sortedWith(
                 compareByDescending<Conversation> {

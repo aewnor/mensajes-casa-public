@@ -47,7 +47,7 @@ class NotificationBridgeService : NotificationListenerService() {
         if (cfg.appVista(paquete)) CasaRegistro.anotar(this, "notificaciones: nueva app ${etiqueta(paquete)}")
         val activa = prueba || cfg.appActiva(paquete)
         if (!activa) return // sin permiso de la app no se guarda nada de su contenido
-        if (esChat) chat(cfg, paquete, n, titulo, mensajes!!, prueba) else generica(cfg, paquete, x, titulo)
+        if (esChat) chat(cfg, paquete, n, titulo, mensajes!!, prueba) else generica(cfg, paquete, n, titulo)
     }
 
     private fun puedePasar(cfg: CasaConfig, prueba: Boolean) =
@@ -97,11 +97,14 @@ class NotificationBridgeService : NotificationListenerService() {
         }
     }
 
-    private fun generica(cfg: CasaConfig, paquete: String, x: Bundle, titulo: String) {
+    private fun generica(cfg: CasaConfig, paquete: String, n: Notification, titulo: String) {
+        val x = n.extras
         val texto = (x.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
         if (titulo.isEmpty() && texto.isEmpty()) return
         val app = etiqueta(paquete)
         val clave = "@$paquete"
+        // con botón «Responder» (un asistente…) lo que el coche escriba al número de la app vuelve por él
+        accionResponder(n)?.let { acciones[clave] = it }
         val ahora = System.currentTimeMillis()
         val huella = "$paquete|$titulo|$texto"
         if (ahora - (genericas[huella] ?: 0) < DEDUPLICAR_MS) return
@@ -109,7 +112,12 @@ class NotificationBridgeService : NotificationListenerService() {
         if (genericas.size > 300) genericas.entries.removeIf { ahora - it.value > DEDUPLICAR_MS }
         val numero = cfg.chatVisto(clave)
         val pasar = numero.isNotEmpty() && puedePasar(cfg, false)
-        val cuerpo = "$app: $titulo" + if (texto.isNotEmpty()) " – $texto" else ""
+        // «App: App – hola» → «App: hola»
+        val cuerpo = when {
+            texto.isEmpty() -> "$app: $titulo"
+            titulo.isEmpty() || titulo.equals(app, ignoreCase = true) -> "$app: $texto"
+            else -> "$app: $titulo – $texto"
+        }
         val corto = if (cuerpo.length > 300) cuerpo.substring(0, 300) + "…" else cuerpo
         ensureBackgroundThread {
             val va = pasar && CasaSms.insertar(this, numero, corto) == CasaSms.OK
@@ -140,7 +148,10 @@ class NotificationBridgeService : NotificationListenerService() {
         private val vistos = ConcurrentHashMap<String, Long>()
         private val genericas = ConcurrentHashMap<String, Long>()
 
-        /** Conversación (`paquete|chat`) → su acción «Responder» (vale mientras la app mantenga la notificación). */
+        /**
+         * Conversación (`paquete|chat`) o app (`@paquete`) → su acción «Responder» (vale mientras la app no la invalide;
+         * se pierde si se cierra el proceso).
+         */
         private val acciones = ConcurrentHashMap<String, Notification.Action>()
 
         fun etiquetaDe(c: Context, paquete: String): String = runCatching {
@@ -148,10 +159,14 @@ class NotificationBridgeService : NotificationListenerService() {
             pm.getApplicationLabel(pm.getApplicationInfo(paquete, PackageManager.ApplicationInfoFlags.of(0))).toString()
         }.getOrDefault(paquete)
 
-        /** Responde a la conversación [clave] (`paquete|chat`). Devuelve qué pasó, para el registro y la pantalla. */
+        /**
+         * Responde a la conversación [clave] (`paquete|chat`) o a la app (`@paquete`, si su última notificación traía
+         * «Responder»). Devuelve qué pasó, para el registro y la pantalla.
+         */
         fun responder(c: Context, clave: String, texto: String): String {
-            if (clave.startsWith("@")) return "las notificaciones genéricas no se pueden responder"
-            val a = acciones[clave] ?: return "su aviso ya no está: no se envió"
+            val a = acciones[clave]
+                ?: return if (clave.startsWith("@")) "la app no ha mandado ningún aviso con «Responder» desde que arrancó el móvil: no se envió"
+                else "su aviso ya no está: no se envió"
             return try {
                 val ris = a.remoteInputs
                 val res = Bundle()

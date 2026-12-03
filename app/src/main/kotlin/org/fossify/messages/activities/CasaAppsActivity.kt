@@ -72,6 +72,8 @@ class CasaAppsActivity : SimpleActivity() {
         super.onResume()
         setupTopAppBar(binding.casaAppsAppbar, NavigationIcon.Arrow)
         updateTextColors(binding.casaAppsWrapper)
+        // al volver de la ficha de contacto: si la app de contactos no guardó la foto, se pone aquí
+        ensureBackgroundThread { CasaContactos.ponerIconos(this) }
     }
 
     private fun pintar() {
@@ -95,18 +97,40 @@ class CasaAppsActivity : SimpleActivity() {
         adaptador.poner(filas)
     }
 
-    /** Crea en la agenda el contacto de la app (con un número propio): el coche anunciará «mensaje de WhatsApp». */
+    /**
+     * Abre la ficha de «nuevo contacto» de la app de contactos con el nombre y el número de la app: el coche anunciará «mensaje
+     * de WhatsApp». Así se guarda en la cuenta que el usuario elige (Google…); un contacto creado sin cuenta no lo muestran
+     * todas las agendas ni siempre llega al coche.
+     */
     private fun anadirAgenda(app: App) {
-        if (!CasaContactos.tienePermiso(this)) {
-            toast(R.string.casa_contacts_no_permission)
-            requestPermissions(arrayOf(android.Manifest.permission.WRITE_CONTACTS, android.Manifest.permission.READ_CONTACTS), 3)
-            return
-        }
         ensureBackgroundThread {
             val numero = cfg.chatVisto("@" + app.paquete)
-            val ok = numero.isNotEmpty() && CasaContactos.anadirApp(this, app.nombre, numero)
+            val existe = numero.isNotEmpty() && CasaContactos.existe(this, numero)
+            val foto = CasaContactos.icono(this, app.paquete)
             runOnUiThread {
-                toast(if (ok) getString(R.string.casa_apps_contact_added, app.nombre, numero) else getString(R.string.casa_apps_contact_error))
+                when {
+                    numero.isEmpty() -> toast(R.string.casa_apps_contact_error)
+                    existe -> {
+                        toast(getString(R.string.casa_apps_contact_exists, numero))
+                        ensureBackgroundThread { CasaContactos.ponerIconos(this) }
+                    }
+                    else -> {
+                        val i = Intent(android.provider.ContactsContract.Intents.Insert.ACTION)
+                            .setType(android.provider.ContactsContract.RawContacts.CONTENT_TYPE)
+                            .putExtra(android.provider.ContactsContract.Intents.Insert.NAME, app.nombre)
+                            .putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, numero)
+                            .putExtra(android.provider.ContactsContract.Intents.Insert.COMPANY, CasaContactos.ORGANIZACION)
+                            .putExtra("finishActivityOnSaveCompleted", true)
+                        if (foto != null) i.putParcelableArrayListExtra(
+                            android.provider.ContactsContract.Intents.Insert.DATA,
+                            arrayListOf(android.content.ContentValues().apply {
+                                put(android.provider.ContactsContract.Data.MIMETYPE, android.provider.ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
+                                put(android.provider.ContactsContract.CommonDataKinds.Photo.PHOTO, foto)
+                            })
+                        )
+                        runCatching { startActivity(i) }.onFailure { toast(R.string.casa_apps_contact_error) }
+                    }
+                }
                 pintar()
             }
         }

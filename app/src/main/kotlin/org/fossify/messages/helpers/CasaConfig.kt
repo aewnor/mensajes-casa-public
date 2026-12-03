@@ -289,6 +289,16 @@ class CasaConfig(context: Context) {
         return o.keys().asSequence().firstOrNull { digitos(numero(o.getJSONObject(it).optInt("n"))) == d }
     }
 
+    /**
+     * ¿La conversación es de la app y no un SMS de verdad? Números ficticios, el remitente de los avisos («Casa») y los
+     * contactos de comando con un número propio.
+     */
+    fun esSimulado(numero: String): Boolean {
+        if (esFicticio(numero) || numero.trim().equals(remitente.trim(), ignoreCase = true)) return true
+        val d = digitos(numero)
+        return d.isNotEmpty() && contactos().any { digitos(it.numero) == d }
+    }
+
     companion object {
         /** Números 100…899 para chats y apps; 001…099 quedan para los contactos de comando. */
         const val MAX_NUMEROS = 800

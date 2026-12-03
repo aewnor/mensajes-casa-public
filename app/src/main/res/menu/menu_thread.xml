@@ -4,6 +4,12 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource,AlwaysShowAction">
     <item
+        android:id="@+id/casa_open_app"
+        android:showAsAction="always"
+        android:title="@string/casa_open_app"
+        android:visible="false"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/dial_number"
         android:icon="@drawable/ic_phone_vector"
         android:showAsAction="always"

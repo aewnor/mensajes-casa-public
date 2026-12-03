@@ -1,8 +1,12 @@
 package org.fossify.messages.helpers
 
+import android.app.BroadcastOptions
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Telephony
@@ -105,10 +109,11 @@ object CasaVigilante {
         val cfg = CasaConfig(c)
         var chat = cfg.chatDe(de)
         if (chat != null && chat.startsWith("@")) {
-            // número de una app: la respuesta va a la última conversación que escribió
+            // número de una app: la respuesta va a la última conversación que escribió; si no tiene chats (un asistente…),
+            // directamente a la app
             val ultima = cfg.ultimaConversacion(chat.substring(1))
             if (ultima == null) {
-                cfg.ultimoAviso("respuesta a ${chat.substring(1)}: no hay ninguna conversación reciente, no se envió")
+                aApp(c, cfg, chat.substring(1), texto.replaceFirstChar { it.uppercase() })
                 return
             }
             chat = ultima
@@ -139,6 +144,29 @@ object CasaVigilante {
         if (!mismoRemitente(p.getString("de", "").orEmpty(), de)) return
         p.edit().putString("id", "").apply() // una respuesta por pregunta
         enviarRespuesta(c, id, de, texto)
+    }
+
+    /**
+     * SMS al número de una app sin chats: se le pasa con el broadcast ordenado «<paquete>.COCHE_SMS» (extra «texto»), con la
+     * identidad de esta app para que la otra pueda comprobar quién lo manda, y ella contesta con una notificación que vuelve
+     * como SMS. Si no lo atiende (resultado distinto de 1, o Android < 14), por el «Responder» de su última notificación.
+     */
+    private fun aApp(c: Context, cfg: CasaConfig, paquete: String, t: String) {
+        val nombre = NotificationBridgeService.etiquetaDe(c, paquete)
+        val porAviso = {
+            ensureBackgroundThread { cfg.ultimoAviso("a $nombre (por su aviso): ${NotificationBridgeService.responder(c, "@$paquete", t)}") }
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            porAviso()
+            return
+        }
+        val i = Intent("$paquete.COCHE_SMS").setPackage(paquete).putExtra("texto", t)
+        val opciones = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
+        c.sendOrderedBroadcast(i, null, opciones, object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, r: Intent) {
+                if (resultCode == 1) cfg.ultimoAviso("a $nombre: «$t»") else porAviso()
+            }
+        }, null, 0, null, null)
     }
 
     /**

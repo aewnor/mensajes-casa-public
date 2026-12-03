@@ -16,6 +16,9 @@ inbox and sends the answers where they belong.
 | **Home Assistant as a Mobile App** | The app registers in Home Assistant like the official Companion app: `notify.mobile_app_<device>` delivers notices to the car, replies/commands come back as events and sensors. Works through Nabu Casa, no broker, no open ports. |
 | **Command contacts** | A contact such as `home1` (`+34900000001`) is created in the phone book; whatever the car writes to it reaches Home Assistant as a command with its id. |
 | **Only when driving** | Choose the Bluetooth devices of your car (by MAC): nothing is forwarded unless one of them is connected. |
+| **Apps without chats** | Apps that post plain notifications (an assistant, a delivery app…) get one number too. A dictated reply goes through the notification's *Reply* button, or straight to the app if it implements the direct-reply broadcast (below). |
+| **Two tabs** | The conversation list is split into **Real SMS** and **Home** (everything the app generates); swipe or tap to switch. Each tab shows its unread count and *⋮ › Mark tab as read* clears it at once. |
+| **App icons** | Conversations of an app show its icon; contacts of app numbers and command contacts get the app icon as their photo (only if they have none). Inside an app's conversation, its icon in the toolbar opens the app. |
 | **Simple input** | A key-protected broadcast (`es.sergi.mensajescasa.MENSAJE`), usable from the Companion's `command_broadcast_intent`, also leaves a notice in the inbox. |
 
 Every message of an app comes from one number (the app's own), so add it to your contacts from **Settings › Casa › Apps › + Contacts**: the car will say "message from WhatsApp". A reply dictated to that number goes to the last conversation that wrote.
@@ -79,6 +82,14 @@ data:
 ```
 
 The key is shown in *Settings › Casa*. Replies to a question (`id:`) need the device registered in Home Assistant.
+
+### Direct reply for your own app
+
+An app that wants what the car dictates to its number even when it has posted no notification can declare a receiver for
+the action `<its.package>.COCHE_SMS`. Mensajes casa sends it as an ordered broadcast restricted to that package, with the
+text in the `texto` extra and its identity shared (Android 14+), so the receiver can check
+`getSentFromPackage() == "es.sergi.mensajescasa"`. Set the result code to `1` to accept it; anything else falls back to the
+*Reply* button of the app's last notification. Answer with a notification and it comes back to the car as an SMS.
 
 ## Building
 
