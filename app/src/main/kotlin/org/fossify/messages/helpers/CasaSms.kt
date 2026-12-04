@@ -46,6 +46,6 @@ object CasaSms {
         }.getOrDefault(false)
     }
 
-    /** ¿Toca pasar mensajes ahora? Sin la opción «solo en el coche» siempre; con ella, solo con el coche conectado. */
-    fun puedePasar(c: Context, cfg: CasaConfig): Boolean = !cfg.soloEnCoche || CasaBluetooth.conectado(c, cfg)
+    /** ¿Toca pasar mensajes ahora? Nunca silenciado; sin la opción «solo en el coche» siempre; con ella, solo con el coche conectado. */
+    fun puedePasar(c: Context, cfg: CasaConfig): Boolean = !cfg.silenciado && (!cfg.soloEnCoche || CasaBluetooth.conectado(c, cfg))
 }

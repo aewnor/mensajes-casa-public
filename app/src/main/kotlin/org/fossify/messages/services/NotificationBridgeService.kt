@@ -50,8 +50,9 @@ class NotificationBridgeService : NotificationListenerService() {
         if (esChat) chat(cfg, paquete, n, titulo, mensajes!!, prueba) else generica(cfg, paquete, n, titulo)
     }
 
-    private fun puedePasar(cfg: CasaConfig, prueba: Boolean) =
-        prueba || (cfg.puente && CasaSms.puedePasar(this, cfg) && CasaSms.esPredeterminada(this))
+    /** «Solo en el coche» no frena la respuesta a lo que se acaba de escribir a ese chat o app (también desde el móvil). */
+    private fun puedePasar(cfg: CasaConfig, prueba: Boolean, clave: String) =
+        prueba || (cfg.puente && CasaSms.esPredeterminada(this) && (CasaSms.puedePasar(this, cfg) || enCharla(clave)))
 
     private fun chat(cfg: CasaConfig, paquete: String, n: Notification, titulo: String, mensajes: Array<Parcelable>, prueba: Boolean) {
         val x = n.extras
@@ -83,7 +84,7 @@ class NotificationBridgeService : NotificationListenerService() {
         val numero = cfg.chatVisto("@$paquete")
         if (numero.isEmpty()) CasaRegistro.anotar(this, "notificaciones: no quedan números libres para «$app»")
         cfg.ultimaConversacion(paquete, clave)
-        val pasar = numero.isNotEmpty() && (prueba || cfg.chatActivo(clave)) && puedePasar(cfg, prueba)
+        val pasar = numero.isNotEmpty() && (prueba || cfg.chatActivo(clave)) && puedePasar(cfg, prueba, clave)
         ensureBackgroundThread {
             nuevos.forEachIndexed { i, (t, quien, texto) ->
                 // una notificación repite los mensajes anteriores: solo los recientes y no más de tres
@@ -111,7 +112,7 @@ class NotificationBridgeService : NotificationListenerService() {
         genericas[huella] = ahora
         if (genericas.size > 300) genericas.entries.removeIf { ahora - it.value > DEDUPLICAR_MS }
         val numero = cfg.chatVisto(clave)
-        val pasar = numero.isNotEmpty() && puedePasar(cfg, false)
+        val pasar = numero.isNotEmpty() && puedePasar(cfg, false, clave)
         // «App: App – hola» → «App: hola»
         val cuerpo = when {
             texto.isEmpty() -> "$app: $titulo"
@@ -131,6 +132,19 @@ class NotificationBridgeService : NotificationListenerService() {
     private fun etiqueta(paquete: String): String = etiquetaDe(this, paquete)
 
     companion object {
+        private const val CHARLA_MS = 10 * 60_000L
+
+        /** Chats y apps (clave) a los que se ha escrito y cuándo: sus respuestas pasan aunque no se esté en el coche. */
+        private val charlas = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        fun charlando(clave: String) {
+            charlas[clave] = System.currentTimeMillis()
+            // la respuesta puede venir de la conversación concreta o del número de la app
+            charlas["@" + clave.removePrefix("@").substringBefore('|')] = System.currentTimeMillis()
+        }
+
+        private fun enCharla(clave: String) = System.currentTimeMillis() - (charlas[clave] ?: 0L) < CHARLA_MS
+
         const val EXTRA_PRUEBA = "es.sergi.mensajescasa.PRUEBA"
 
         /** La notificación de prueba solo se acepta mientras dure esta ventana (la abre el botón de prueba). */

@@ -108,6 +108,7 @@ object CasaVigilante {
     private fun saliente(c: Context, de: String, texto: String) {
         val cfg = CasaConfig(c)
         var chat = cfg.chatDe(de)
+        chat?.let { NotificationBridgeService.charlando(it) }
         if (chat != null && chat.startsWith("@")) {
             // número de una app: la respuesta va a la última conversación que escribió; si no tiene chats (un asistente…),
             // directamente a la app

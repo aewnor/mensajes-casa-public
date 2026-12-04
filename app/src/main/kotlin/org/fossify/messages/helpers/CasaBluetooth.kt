@@ -59,8 +59,13 @@ object CasaBluetooth {
             override fun onReceive(ctx: Context, i: Intent) {
                 val d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
                 val mac = d.address.uppercase()
-                if (i.action == BluetoothDevice.ACTION_ACL_CONNECTED) conectados.add(mac) else conectados.remove(mac)
                 val cfg = CasaConfig(ctx)
+                val elegidos = cfg.bluetoothDispositivos().map { it.mac }
+                val antes = elegidos.any { it in conectados }
+                if (i.action == BluetoothDevice.ACTION_ACL_CONNECTED) conectados.add(mac) else conectados.remove(mac)
+                val ahora = elegidos.any { it in conectados }
+                if (!antes && ahora) CasaCoche.conectado(ctx, cfg.bluetoothDispositivos().first { it.mac == mac }.nombre)
+                if (antes && !ahora) CasaCoche.desconectado(ctx)
                 if (cfg.haMobileApp && cfg.haRegistrado && cfg.bluetoothDispositivos().any { it.mac == mac }) {
                     org.fossify.commons.helpers.ensureBackgroundThread { CasaHa.actualizarCoche(ctx) }
                 }

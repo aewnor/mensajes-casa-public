@@ -99,6 +99,16 @@ class CasaConfig(context: Context) {
         get() = p.getBoolean("solo_coche", false)
         set(v) = p.edit().putBoolean("solo_coche", v).apply()
 
+    /** Al conectar el coche, notificación con el botón «Silenciar». */
+    var avisoCoche: Boolean
+        get() = p.getBoolean("aviso_coche", true)
+        set(v) = p.edit().putBoolean("aviso_coche", v).apply()
+
+    /** Silenciado hasta la próxima conexión del coche: no se pasan mensajes. */
+    var silenciado: Boolean
+        get() = p.getBoolean("silenciado", false)
+        set(v) = p.edit().putBoolean("silenciado", v).apply()
+
     /** Ajuste antiguo: parte del nombre del Bluetooth del coche. Hoy se eligen dispositivos; esto solo vale mientras no se elija ninguno. */
     var bluetoothCoche: String
         get() = p.getString("bluetooth_coche", "").orEmpty()
@@ -246,13 +256,37 @@ class CasaConfig(context: Context) {
     /** Apunta el chat si es nuevo y devuelve su número. */
     @Synchronized
     fun chatVisto(chat: String): String {
-        val o = chatsJson()
-        if (o.optJSONObject(chat) == null && o.length() >= MAX_NUMEROS) return ""
-        val c = o.optJSONObject(chat) ?: JSONObject().put("n", o.length()).put("on", chatsNuevosActivados).also {
-            o.put(chat, it)
-            p.edit().putString("chats", o.toString()).apply()
+        val o = repartirRepetidos(chatsJson())
+        val c = o.optJSONObject(chat) ?: run {
+            // el primer número libre: tras juntar repetidos hay huecos y «tantos como claves» podía repetir uno ya dado
+            val n = libre(o) ?: return ""
+            JSONObject().put("n", n).put("on", chatsNuevosActivados).also {
+                o.put(chat, it)
+                p.edit().putString("chats", o.toString()).apply()
+            }
         }
         return numero(c.optInt("n"))
+    }
+
+    private fun libre(o: JSONObject): Int? {
+        val usados = o.keys().asSequence().map { o.getJSONObject(it).optInt("n") }.toSet()
+        return (0 until MAX_NUMEROS).firstOrNull { it !in usados }
+    }
+
+    /**
+     * Arregla números dados a dos claves (versiones hasta casa28): se queda el número la app («@paquete», el que se guarda en la
+     * agenda) o la primera clave, y las demás pasan a un número libre.
+     */
+    private fun repartirRepetidos(o: JSONObject): JSONObject {
+        val porNumero = o.keys().asSequence().toList().groupBy { o.getJSONObject(it).optInt("n") }.filterValues { it.size > 1 }
+        if (porNumero.isEmpty()) return o
+        porNumero.values.forEach { claves ->
+            val queda = claves.firstOrNull { it.startsWith("@") } ?: claves[0]
+            claves.filter { it != queda }.forEach { k -> libre(o)?.let { o.getJSONObject(k).put("n", it) } }
+        }
+        p.edit().putString("chats", o.toString()).apply()
+        CasaRegistro.anotar(ctx, "chats: ${porNumero.size} número(s) repetido(s) repartidos")
+        return o
     }
 
     /** El número de la app si ya tiene uno (no lo crea). */
@@ -285,7 +319,7 @@ class CasaConfig(context: Context) {
     @Synchronized
     fun chatDe(numero: String): String? {
         val d = digitos(numero)
-        val o = chatsJson()
+        val o = repartirRepetidos(chatsJson())
         return o.keys().asSequence().firstOrNull { digitos(numero(o.getJSONObject(it).optInt("n"))) == d }
     }
 

@@ -21,6 +21,10 @@ object CasaAvisos {
             cfg.ultimoAviso("$origen: descartado, tiene más de ${cfg.avisoMaxMin} min")
             return ANTIGUO
         }
+        if (cfg.silenciado) {
+            cfg.ultimoAviso("$origen: descartado, silenciado")
+            return DESCARTADO
+        }
         if (soloCoche && !CasaBluetooth.conectado(c, cfg)) {
             cfg.ultimoAviso("$origen: descartado, no vas en el coche")
             return DESCARTADO

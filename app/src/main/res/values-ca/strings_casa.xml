@@ -87,4 +87,11 @@
     <string name="casa_tab_simulated">Casa</string>
     <string name="casa_mark_tab_read">Marca la pestanya com a llegida</string>
     <string name="casa_open_app">Obre %1$s</string>
+    <string name="casa_car_notice">Avís amb botó «Silencia» en connectar el cotxe</string>
+    <string name="casa_car_channel">Cotxe connectat</string>
+    <string name="casa_car_connected">Connectat a %1$s</string>
+    <string name="casa_car_active">Els missatges passen al cotxe</string>
+    <string name="casa_car_muted">Silenciat fins a la propera connexió</string>
+    <string name="casa_car_mute">Silencia</string>
+    <string name="casa_car_unmute">Reactiva</string>
 </resources>

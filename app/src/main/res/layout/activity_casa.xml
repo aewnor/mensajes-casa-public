@@ -188,6 +188,21 @@
 
             </RelativeLayout>
 
+            <RelativeLayout
+                android:id="@+id/casa_car_notice_holder"
+                style="@style/SettingsHolderSwitchStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyMaterialSwitch
+                    android:id="@+id/casa_car_notice"
+                    style="@style/SettingsSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/casa_car_notice" />
+
+            </RelativeLayout>
+
             <include layout="@layout/divider" />
 
             <TextView

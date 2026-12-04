@@ -22,6 +22,7 @@ import org.fossify.messages.databinding.ItemCasaChatBinding
 import org.fossify.messages.databinding.ItemCasaHeaderBinding
 import org.fossify.messages.databinding.ItemCasaMessageBinding
 import org.fossify.messages.helpers.CasaBluetooth
+import org.fossify.messages.helpers.CasaCoche
 import org.fossify.messages.helpers.CasaConfig
 import org.fossify.messages.helpers.CasaHistorial
 import org.fossify.messages.helpers.CasaHa
@@ -103,6 +104,12 @@ class CasaActivity : SimpleActivity() {
         casaOnlyCarHolder.setOnClickListener {
             casaOnlyCar.toggle()
             cfg.soloEnCoche = casaOnlyCar.isChecked
+        }
+        casaCarNotice.isChecked = cfg.avisoCoche
+        casaCarNoticeHolder.setOnClickListener {
+            casaCarNotice.toggle()
+            cfg.avisoCoche = casaCarNotice.isChecked
+            if (!cfg.avisoCoche) CasaCoche.quitarAviso(this@CasaActivity)
         }
         CasaBluetooth.migrar(this@CasaActivity, cfg)
         casaBluetooth.text = cfg.bluetoothDispositivos().joinToString { it.nombre }

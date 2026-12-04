@@ -50,3 +50,9 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# SimpleActivity.getPackageName mira en la pila quién lo llama: este método no se puede renombrar ni insertar en otro
+-keepclassmembers class org.fossify.commons.activities.BaseSimpleActivity {
+    public void startCustomizationActivity();
+    protected void onCreate(android.os.Bundle);
+}

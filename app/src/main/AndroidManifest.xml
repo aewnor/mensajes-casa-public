@@ -243,6 +243,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".receivers.CasaCocheReceiver"
+            android:exported="false" />
+
         <receiver android:name=".receivers.SmsStatusSentReceiver" />
 
         <receiver android:name=".receivers.SmsStatusDeliveredReceiver" />

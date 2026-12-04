@@ -87,4 +87,11 @@
     <string name="casa_tab_simulated">Home</string>
     <string name="casa_mark_tab_read">Mark tab as read</string>
     <string name="casa_open_app">Open %1$s</string>
+    <string name="casa_car_notice">Notice with a “Mute” button when the car connects</string>
+    <string name="casa_car_channel">Car connected</string>
+    <string name="casa_car_connected">Connected to %1$s</string>
+    <string name="casa_car_active">Messages go to the car</string>
+    <string name="casa_car_muted">Muted until the next connection</string>
+    <string name="casa_car_mute">Mute</string>
+    <string name="casa_car_unmute">Unmute</string>
 </resources>
