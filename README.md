@@ -16,6 +16,7 @@ inbox and sends the answers where they belong.
 | **Home Assistant as a Mobile App** | The app registers in Home Assistant like the official Companion app: `notify.mobile_app_<device>` delivers notices to the car, replies/commands come back as events and sensors. Works through Nabu Casa, no broker, no open ports. |
 | **Command contacts** | A contact such as `home1` (`+34900000001`) is created in the phone book; whatever the car writes to it reaches Home Assistant as a command with its id. |
 | **Only when driving** | Choose the Bluetooth devices of your car (by MAC): nothing is forwarded unless one of them is connected. |
+| **Mute per trip** | When the car connects, a notification with a *Mute* button stops forwarding until the next connection (replies to what you just wrote still arrive). It can be turned off in settings. |
 | **Apps without chats** | Apps that post plain notifications (an assistant, a delivery app…) get one number too. A dictated reply goes through the notification's *Reply* button, or straight to the app if it implements the direct-reply broadcast (below). |
 | **Two tabs** | The conversation list is split into **Real SMS** and **Home** (everything the app generates); swipe or tap to switch. Each tab shows its unread count and *⋮ › Mark tab as read* clears it at once. |
 | **App icons** | Conversations of an app show its icon; contacts of app numbers and command contacts get the app icon as their photo (only if they have none). Inside an app's conversation, its icon in the toolbar opens the app. |
