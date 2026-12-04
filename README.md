@@ -1,5 +1,7 @@
 # Mensajes casa
 
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.me/sergigavilan)
+
 Fork of [Fossify Messages](https://github.com/FossifyOrg/Messages) (GPL-3.0) that turns your phone's SMS inbox into a
 bridge between **home automation / chat apps** and a **car**. The car (a Tesla, any Bluetooth MAP-capable head unit)
 reads the phone's SMS over Bluetooth, announces them and lets you dictate a reply; this app puts the right messages in that
@@ -100,4 +102,6 @@ stored in the repository secrets `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEY_ALIAS`,
 
 ## License
 
-GPL-3.0, like Fossify Messages. See `LICENSE`. Support the project: <https://www.paypal.me/sergigavilan>.
+GPL-3.0, like Fossify Messages. See `LICENSE`. If it is useful to you, you can support the project:
+
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.me/sergigavilan)
