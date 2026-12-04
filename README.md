@@ -1,6 +1,6 @@
 # Mensajes casa
 
-[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.me/sergigavilan)
+[![Download APK](https://img.shields.io/github/v/release/aewnor/mensajes-casa-public?label=Download%20APK&style=for-the-badge&logo=android&logoColor=white&color=3ddc84)](https://github.com/aewnor/mensajes-casa-public/releases/latest) [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.me/sergigavilan)
 
 Fork of [Fossify Messages](https://github.com/FossifyOrg/Messages) (GPL-3.0) that turns your phone's SMS inbox into a
 bridge between **home automation / chat apps** and a **car**. The car (a Tesla, any Bluetooth MAP-capable head unit)
@@ -31,7 +31,7 @@ your own Home Assistant. Secrets (HA token, webhook, secret) are encrypted with 
 
 ## Setup
 
-1. Install the APK and make it the **default SMS app** (Settings › Apps › Default apps). On sideloaded installs Android may
+1. Download the APK from the [latest release](https://github.com/aewnor/mensajes-casa-public/releases/latest), install it and make it the **default SMS app** (Settings › Apps › Default apps). On sideloaded installs Android may
    require *Allow restricted settings* in the app info first.
 2. **Settings › Casa**: grant *Notification access*, switch on *Forward notifications as SMS*, then pick apps
    (**Apps**) and conversations.
