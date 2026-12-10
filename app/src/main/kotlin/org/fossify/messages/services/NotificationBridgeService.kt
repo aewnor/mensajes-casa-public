@@ -33,7 +33,7 @@ class NotificationBridgeService : NotificationListenerService() {
         val n = sbn.notification
         val prueba = paquete == packageName && n.extras.getBoolean(EXTRA_PRUEBA) && System.currentTimeMillis() < pruebaHasta
         if (paquete == packageName && !prueba) return
-        if (n.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT) != 0) return
+        if (n.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0) return
         if (n.category in CATEGORIAS_IGNORADAS) return
         val x = n.extras
         val cfg = CasaConfig(this)
@@ -102,6 +102,8 @@ class NotificationBridgeService : NotificationListenerService() {
         val x = n.extras
         val texto = (x.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
         if (titulo.isEmpty() && texto.isEmpty()) return
+        // avisos de mantenimiento de la app («Comprobando si hay mensajes nuevos», copia de seguridad…): no son mensajes
+        if (AVISOS_INTERNOS.containsMatchIn(texto) || (texto.isEmpty() && AVISOS_INTERNOS.containsMatchIn(titulo))) return
         val app = etiqueta(paquete)
         val clave = "@$paquete"
         // con botón «Responder» (un asistente…) lo que el coche escriba al número de la app vuelve por él
@@ -154,6 +156,20 @@ class NotificationBridgeService : NotificationListenerService() {
         private val CATEGORIAS_IGNORADAS = setOf(
             Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_SERVICE,
             Notification.CATEGORY_CALL, Notification.CATEGORY_STATUS
+        )
+        /** Textos de servicio de WhatsApp y similares (es/ca/en) que llegan como notificación genérica. */
+        private val AVISOS_INTERNOS = Regex(
+            "^(" +
+                "comprobando (si hay )?(mensajes|notificaciones) nuev|buscando mensajes nuev|recuperando mensajes|" +
+                "comprovant si hi ha (missatges|notificacions) nou|cercant missatges nous|" +
+                "checking for new (messages|notifications)|" +
+                "conectando|connectant|connecting|" +
+                "(creando|haciendo|fent|creating) (una )?(copia|còpia|backup)|copia de seguridad|còpia de seguretat|backing up|" +
+                "enviando (el |un )?mensaje|enviant (el |un )?missatge|sending (a )?message|" +
+                "whatsapp web (está|està|is)|" +
+                "\\d+ (mensajes|missatges|messages) (nuevos|nous|new)|\\d+ (mensajes|missatges|messages) de \\d+ chats" +
+                ")",
+            RegexOption.IGNORE_CASE
         )
         private const val MAX_POR_AVISO = 3
         private const val RECIENTE_MS = 120_000L

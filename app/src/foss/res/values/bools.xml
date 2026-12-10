@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <bool name="show_donate_in_about">true</bool>
+    <bool name="show_donate_in_about">false</bool>
     <bool name="is_google_play_build">false</bool>
+    <!-- no es de pago, pero así la librería no saca el aviso de donar a Fossify (SupportPrompt) -->
+    <bool name="is_paid_app">true</bool>
 </resources>
