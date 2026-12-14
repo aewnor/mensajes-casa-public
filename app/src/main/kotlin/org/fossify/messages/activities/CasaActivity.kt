@@ -5,7 +5,10 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import android.text.InputType
 import android.text.format.DateFormat
 import android.view.LayoutInflater
@@ -16,15 +19,19 @@ import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.messages.BuildConfig
 import org.fossify.messages.R
 import org.fossify.messages.databinding.ActivityCasaBinding
 import org.fossify.messages.databinding.ItemCasaChatBinding
 import org.fossify.messages.databinding.ItemCasaHeaderBinding
 import org.fossify.messages.databinding.ItemCasaMessageBinding
+import org.fossify.messages.helpers.CasaActualizacion
 import org.fossify.messages.helpers.CasaBluetooth
 import org.fossify.messages.helpers.CasaCoche
 import org.fossify.messages.helpers.CasaConfig
 import org.fossify.messages.helpers.CasaHistorial
+import org.fossify.messages.helpers.CasaNotasVoz
+import org.fossify.messages.helpers.CasaTranscripcion
 import org.fossify.messages.helpers.CasaHa
 import org.fossify.messages.helpers.CasaRegistro
 import org.fossify.messages.helpers.CasaVigilante
@@ -41,11 +48,35 @@ import org.fossify.messages.services.NotificationBridgeService
  */
 class CasaActivity : SimpleActivity() {
     private companion object {
-        const val PRUEBA_ID = 4712
+        const val PRUEBA_ID = 4713 // 4712 es el aviso del coche (CasaCoche)
     }
 
     private val binding by viewBinding(ActivityCasaBinding::inflate)
     private lateinit var cfg: CasaConfig
+
+    /** Selector de la carpeta de notas de voz de WhatsApp: se guarda con permiso de lectura permanente. */
+    private val elegirCarpetaNotas = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            .onFailure {
+                toast(R.string.casa_voice_notes_error)
+                return@registerForActivityResult
+            }
+        cfg.notasVozCarpeta = uri.toString()
+        setupAjustes()
+    }
+
+    /** Selector de la carpeta de imágenes de WhatsApp, también con permiso de lectura permanente. */
+    private val elegirCarpetaImagenes = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            .onFailure {
+                toast(R.string.casa_voice_notes_error)
+                return@registerForActivityResult
+            }
+        cfg.imagenesCarpeta = uri.toString()
+        setupAjustes()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +114,20 @@ class CasaActivity : SimpleActivity() {
             casaWhatsapp.toggle()
             cfg.puente = casaWhatsapp.isChecked
         }
+        casaUpdate.isChecked = cfg.actualizarSola
+        casaUpdateHolder.setOnClickListener {
+            casaUpdate.toggle()
+            cfg.actualizarSola = casaUpdate.isChecked
+            if (cfg.actualizarSola) {
+                if (!packageManager.canRequestPackageInstalls()) {
+                    toast(R.string.casa_update_permission_text)
+                    runCatching { startActivity(CasaActualizacion.intentPermiso(this@CasaActivity)) }
+                }
+                buscarActualizacion(manual = false)
+            }
+        }
+        pintarEstadoActualizacion()
+        casaUpdateCheckHolder.setOnClickListener { buscarActualizacion(manual = true) }
         casaDonateHolder.setOnClickListener {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.paypal.me/sergigavilan"))) }
         }
@@ -115,6 +160,15 @@ class CasaActivity : SimpleActivity() {
         casaBluetooth.text = cfg.bluetoothDispositivos().joinToString { it.nombre }
             .ifEmpty { cfg.bluetoothCoche.ifEmpty { getString(R.string.casa_not_set) } }
         casaBluetoothHolder.setOnClickListener { elegirBluetooth() }
+        casaVoiceNotes.text = when {
+            !CasaTranscripcion.soportado() -> getString(R.string.casa_transcript_unavailable)
+            cfg.notasVozCarpeta.isEmpty() -> getString(R.string.casa_voice_notes_off)
+            else -> getString(R.string.casa_voice_notes_on, carpetaLegible(cfg.notasVozCarpeta))
+        }
+        casaVoiceNotesHolder.setOnClickListener { notasDeVoz() }
+        casaImages.text = if (cfg.imagenesCarpeta.isEmpty()) getString(R.string.casa_images_off)
+        else getString(R.string.casa_images_on, carpetaLegible(cfg.imagenesCarpeta))
+        casaImagesHolder.setOnClickListener { imagenes() }
 
         casaSender.text = cfg.remitente
         casaSenderHolder.setOnClickListener {
@@ -146,6 +200,19 @@ class CasaActivity : SimpleActivity() {
             }
         }
     } }
+
+    private fun pintarEstadoActualizacion() {
+        val ultima = cfg.actualizacionUltima
+        val cuando = if (ultima == 0L) getString(R.string.casa_update_never)
+        else DateFormat.getDateFormat(this).format(ultima) + " " + DateFormat.getTimeFormat(this).format(ultima)
+        val estado = cfg.actualizacionEstado.ifEmpty { getString(R.string.casa_update_current, BuildConfig.VERSION_NAME) }
+        binding.casaUpdateStatus.text = getString(R.string.casa_update_status, estado, cuando)
+    }
+
+    private fun buscarActualizacion(manual: Boolean) {
+        binding.casaUpdateStatus.text = getString(R.string.casa_update_checking)
+        CasaActualizacion.comprobar(this, manual) { runOnUiThread { if (!isFinishing) pintarEstadoActualizacion() } }
+    }
 
     private fun setupHa(): Unit = with(binding) {
         val aviso = CasaHa.avisoUrl(cfg.haUrl)?.let { " · $it" }.orEmpty()
@@ -201,6 +268,73 @@ class CasaActivity : SimpleActivity() {
             runCatching { startActivity(intent) }
         }
     }
+
+    /** Activa (eligiendo la carpeta de notas de voz de WhatsApp), cambia o desactiva la transcripción de audios. */
+    private fun notasDeVoz() {
+        if (!CasaTranscripcion.soportado()) {
+            toast(R.string.casa_transcript_unavailable)
+            return
+        }
+        // el reconocedor de voz del sistema puede exigir el permiso del micrófono; en segundo plano no se puede pedir
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3)
+        }
+        if (cfg.notasVozCarpeta.isEmpty()) {
+            elegirCarpeta()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.casa_voice_notes)
+            .setMessage(R.string.casa_voice_notes_hint)
+            .setPositiveButton(R.string.casa_voice_notes_change) { _, _ -> elegirCarpeta() }
+            .setNegativeButton(R.string.casa_voice_notes_disable) { _, _ ->
+                runCatching {
+                    contentResolver.releasePersistableUriPermission(Uri.parse(cfg.notasVozCarpeta), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                cfg.notasVozCarpeta = ""
+                setupAjustes()
+            }
+            .setNeutralButton(org.fossify.commons.R.string.cancel, null)
+            .show()
+    }
+
+    /** Activa (eligiendo la carpeta de imágenes de WhatsApp), cambia o desactiva la lectura del texto de las imágenes. */
+    private fun imagenes() {
+        if (cfg.imagenesCarpeta.isEmpty()) {
+            elegirCarpetaDeImagenes()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.casa_images)
+            .setMessage(R.string.casa_images_hint)
+            .setPositiveButton(R.string.casa_voice_notes_change) { _, _ -> elegirCarpetaDeImagenes() }
+            .setNegativeButton(R.string.casa_voice_notes_disable) { _, _ ->
+                runCatching {
+                    contentResolver.releasePersistableUriPermission(Uri.parse(cfg.imagenesCarpeta), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                cfg.imagenesCarpeta = ""
+                setupAjustes()
+            }
+            .setNeutralButton(org.fossify.commons.R.string.cancel, null)
+            .show()
+    }
+
+    private fun elegirCarpetaDeImagenes() {
+        toast(R.string.casa_images_pick, Toast.LENGTH_LONG)
+        runCatching { elegirCarpetaImagenes.launch(org.fossify.messages.helpers.CasaImagenes.carpetaInicial()) }
+            .onFailure { toast(R.string.casa_voice_notes_error) }
+    }
+
+    private fun elegirCarpeta() {
+        toast(R.string.casa_voice_notes_pick, Toast.LENGTH_LONG)
+        runCatching { elegirCarpetaNotas.launch(CasaNotasVoz.carpetaInicial()) }
+            .onFailure { toast(R.string.casa_voice_notes_error) }
+    }
+
+    /** «primary:Android/media/com.whatsapp/…/WhatsApp Voice Notes» → «WhatsApp Voice Notes». */
+    private fun carpetaLegible(arbol: String): String =
+        runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(arbol)).substringAfterLast('/').substringAfter(':') }
+            .getOrDefault(arbol)
 
     /** Lista de dispositivos emparejados con selección múltiple (hace falta BLUETOOTH_CONNECT). */
     private fun elegirBluetooth() {
@@ -380,6 +514,7 @@ class CasaActivity : SimpleActivity() {
             val etiquetas = (chats.map { it.substringBefore('|') } + historial.map { it.clave.removePrefix("@").substringBefore('|') }).toSet()
                 .associateWith { NotificationBridgeService.etiquetaDe(this, it) }
             val activos = chats.associateWith { cfg.chatActivo(it) }
+            val apodos = chats.associateWith { cfg.apodo(it.substringBefore('|'), it.substringAfter('|')) }.filterValues { it.isNotEmpty() }
             runOnUiThread {
                 binding.casaChats.removeAllViews()
                 binding.casaChatsEmpty.visibility = if (chats.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
@@ -397,6 +532,16 @@ class CasaActivity : SimpleActivity() {
                             item.casaChatSwitch.toggle()
                             grupo.forEach { k -> cfg.chatActivo(k, item.casaChatSwitch.isChecked) }
                         }
+                        // pulsación larga: el apodo que lee el coche
+                        val paquete = grupo[0].substringBefore('|')
+                        val nombre = CasaConfig.nombreLimpio(grupo[0].substringAfter('|'))
+                        apodos[grupo[0]]?.let { item.casaChatSwitch.text = "$nombre · $it" }
+                        val apodo = android.view.View.OnLongClickListener {
+                            org.fossify.messages.helpers.CasaChats.editarApodo(this, cfg, paquete, nombre) { pintarListas() }
+                            true
+                        }
+                        item.root.setOnLongClickListener(apodo)
+                        item.casaChatSwitch.setOnLongClickListener(apodo)
                         binding.casaChats.addView(item.root)
                     }
                 }

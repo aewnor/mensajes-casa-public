@@ -17,6 +17,22 @@ class CasaConfig(context: Context) {
         get() = p.getBoolean("whatsapp", false)
         set(v) = p.edit().putBoolean("whatsapp", v).apply()
 
+    /**
+     * Carpeta de notas de voz de WhatsApp (URI del árbol con permiso de lectura concedido por el usuario). Si hay una, los
+     * audios de WhatsApp se transcriben y el coche recibe el texto. Vacío = desactivado.
+     */
+    var notasVozCarpeta: String
+        get() = p.getString("notas_voz_carpeta", "").orEmpty()
+        set(v) = p.edit().putString("notas_voz_carpeta", v).apply()
+
+    /**
+     * Carpeta de imágenes de WhatsApp (URI del árbol con permiso de lectura). Si hay una, el texto de las imágenes que llegan
+     * se lee en el teléfono y el coche lo recibe. Vacío = desactivado.
+     */
+    var imagenesCarpeta: String
+        get() = p.getString("imagenes_carpeta", "").orEmpty()
+        set(v) = p.edit().putString("imagenes_carpeta", v).apply()
+
     /** Las apps nuevas nacen activadas (por defecto no). */
     var appsNuevasActivadas: Boolean
         get() = p.getBoolean("apps_nuevas", false)
@@ -103,6 +119,31 @@ class CasaConfig(context: Context) {
     var avisoCoche: Boolean
         get() = p.getBoolean("aviso_coche", true)
         set(v) = p.edit().putBoolean("aviso_coche", v).apply()
+
+    /** Buscar e instalar sola las versiones nuevas publicadas en el repositorio público. */
+    var actualizarSola: Boolean
+        get() = p.getBoolean("actualizar_sola", false)
+        set(v) = p.edit().putBoolean("actualizar_sola", v).apply()
+
+    /** Última comprobación de versiones nuevas (ms). */
+    var actualizacionUltima: Long
+        get() = p.getLong("actualizacion_ultima", 0L)
+        set(v) = p.edit().putLong("actualizacion_ultima", v).apply()
+
+    /** Texto del último resultado de la actualización automática, para la pantalla de ajustes. */
+    var actualizacionEstado: String
+        get() = p.getString("actualizacion_estado", "").orEmpty()
+        set(v) = p.edit().putString("actualizacion_estado", v).apply()
+
+    /** Versión descargada y comprobada que espera a instalarse (p. ej. hasta que se desconecte el coche). */
+    var actualizacionPendiente: String
+        get() = p.getString("actualizacion_pendiente", "").orEmpty()
+        set(v) = p.edit().putString("actualizacion_pendiente", v).apply()
+
+    /** Última release que se descargó y no pasó la comprobación: no se vuelve a bajar sola. */
+    var actualizacionDescartada: String
+        get() = p.getString("actualizacion_descartada", "").orEmpty()
+        set(v) = p.edit().putString("actualizacion_descartada", v).apply()
 
     /** Silenciado hasta la próxima conexión del coche: no se pasan mensajes. */
     var silenciado: Boolean
@@ -315,6 +356,37 @@ class CasaConfig(context: Context) {
         p.edit().putString("ultima_$paquete", clave).apply()
     }
 
+    // ---- apodos: el nombre corto que lee el coche en lugar del nombre completo (solo en este móvil: casa_ajustes no va en
+    // la copia de seguridad)
+
+    private fun apodosJson(): JSONObject = runCatching { JSONObject(p.getString("apodos", "{}")) }.getOrDefault(JSONObject())
+
+    private fun claveApodo(paquete: String, nombre: String) = paquete + "|" + nombreLimpio(nombre).lowercase()
+
+    /** El apodo de un contacto o chat de esta app, o vacío. Vale para su chat y para sus mensajes en los grupos. */
+    @Synchronized
+    fun apodo(paquete: String, nombre: String): String = apodosJson().optString(claveApodo(paquete, nombre)).trim()
+
+    /** Pone el apodo (vacío lo quita). */
+    @Synchronized
+    fun apodo(paquete: String, nombre: String, apodo: String) {
+        val o = apodosJson()
+        val k = claveApodo(paquete, nombre)
+        val a = nombreLimpio(apodo)
+        if (a.isEmpty() || a == nombreLimpio(nombre)) o.remove(k) else o.put(k, a)
+        p.edit().putString("apodos", o.toString()).apply()
+    }
+
+    /** Lo que lee el coche para este nombre: su apodo, o el nombre limpio. */
+    fun nombreCoche(paquete: String, nombre: String): String = apodo(paquete, nombre).ifEmpty { nombreLimpio(nombre) }
+
+    /** Todos los apodos de la app: nombre limpio en minúsculas → apodo. */
+    @Synchronized
+    fun apodos(paquete: String): Map<String, String> {
+        val o = apodosJson()
+        return o.keys().asSequence().filter { it.startsWith("$paquete|") }.associate { it.substringAfter('|') to o.optString(it) }
+    }
+
     /** El chat que tiene este número (con o sin prefijo), o null. */
     @Synchronized
     fun chatDe(numero: String): String? {
@@ -346,6 +418,9 @@ class CasaConfig(context: Context) {
         private val CONTADOR = Regex("\\s*[(\\[]\\s*\\d+\\s+[^)\\]]*[)\\]]\\s*$")
 
         /** El nombre de un chat sin marcas de dirección invisibles, sin «(3 mensajes)» al final y con espacios normales. */
+        /** Sin las marcas de dirección invisibles que mete WhatsApp. */
+        fun sinInvisibles(s: String): String = s.replace(INVISIBLES, "")
+
         fun nombreLimpio(s: String): String =
             java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).replace(INVISIBLES, "").replace(CONTADOR, "")
                 .replace(Regex("\\s+"), " ").trim()

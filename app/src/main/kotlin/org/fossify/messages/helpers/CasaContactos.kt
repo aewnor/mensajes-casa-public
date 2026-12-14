@@ -39,6 +39,8 @@ object CasaContactos {
     fun validar(cfg: CasaConfig, anterior: CasaConfig.Contacto?, nuevo: CasaConfig.Contacto): String? {
         if (nuevo.nombre.isBlank()) return "Falta el nombre"
         if (!Regex("""^\+\d{9,15}$""").matches(nuevo.numero)) return "El número debe empezar por + y llevar de 9 a 15 dígitos (los españoles: +34 y 9 dígitos)"
+        // con un número de verdad, lo que se le escribe desde el móvil o el coche sale además como SMS a esa persona
+        if (!CHAT.matches(nuevo.numero)) return "Usa un número de casa (+34900000001…099): uno de verdad recibiría tus mensajes por SMS"
         CHAT.matchEntire(nuevo.numero)?.let {
             if (it.groupValues[1].toInt() >= 100) return "Ese número está reservado para chats (100…899)"
         }

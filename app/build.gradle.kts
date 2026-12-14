@@ -154,6 +154,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.bundles.room)
+    // texto de las imágenes en el propio teléfono, con el modelo de Google Play Services (lo baja Play Services; el APK no
+    // lleva el modelo ni su código nativo). La imagen no sale del móvil.
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     ksp(libs.androidx.room.compiler)
     detektPlugins(libs.compose.detekt)
 }

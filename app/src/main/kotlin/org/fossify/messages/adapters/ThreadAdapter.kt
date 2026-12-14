@@ -5,12 +5,14 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.util.TypedValue
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
+import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.graphics.drawable.toDrawable
@@ -41,8 +43,10 @@ import org.fossify.commons.extensions.getTextSize
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.shareTextIntent
 import org.fossify.commons.extensions.showErrorToast
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.usableScreenSize
 import org.fossify.commons.helpers.FontHelper
+import org.fossify.commons.helpers.PERMISSION_RECORD_AUDIO
 import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyRecyclerView
@@ -55,6 +59,7 @@ import org.fossify.messages.databinding.ItemAttachmentDocumentBinding
 import org.fossify.messages.databinding.ItemAttachmentImageBinding
 import org.fossify.messages.databinding.ItemAttachmentAudioBinding
 import org.fossify.messages.databinding.ItemAttachmentVcardBinding
+import org.fossify.messages.databinding.ItemAudioTranscripcionBinding
 import org.fossify.messages.databinding.ItemMessageBinding
 import org.fossify.messages.databinding.ItemThreadDateTimeBinding
 import org.fossify.messages.databinding.ItemThreadErrorBinding
@@ -72,6 +77,7 @@ import org.fossify.messages.extensions.isVideoMimeType
 import org.fossify.messages.extensions.launchViewIntent
 import org.fossify.messages.extensions.startContactDetailsIntent
 import org.fossify.messages.extensions.subscriptionManagerCompat
+import org.fossify.messages.helpers.CasaTranscripcion
 import org.fossify.messages.helpers.EXTRA_VCARD_URI
 import org.fossify.messages.helpers.THREAD_DATE_TIME
 import org.fossify.messages.helpers.THREAD_RECEIVED_MESSAGE
@@ -555,7 +561,88 @@ class ThreadAdapter(
                 isSelecting = { actModeCallback.isSelectable }
             )
         }.root
-        parent.addView(audioView)
+        if (!CasaTranscripcion.soportado()) {
+            parent.addView(audioView)
+            return
+        }
+        val conjunto = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        conjunto.addView(audioView)
+        conjunto.addView(setupTranscripcion(holder, message, attachment.getUri()).root)
+        parent.addView(conjunto)
+    }
+
+    /** Botón «Transcribir» y texto reconocido bajo un audio (reconocimiento de voz del propio teléfono). */
+    private fun setupTranscripcion(holder: ViewHolder, message: Message, uri: Uri): ItemAudioTranscripcionBinding {
+        val binding = ItemAudioTranscripcionBinding.inflate(layoutInflater)
+        binding.transcribir.setTextColor(activity.getProperPrimaryColor())
+        binding.transcripcion.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
+
+        fun mostrar(r: CasaTranscripcion.Resultado?) {
+            val guardada = CasaTranscripcion.guardada(activity, uri)
+            binding.transcripcion.apply {
+                beVisibleIf(guardada != null)
+                text = guardada.orEmpty()
+            }
+            binding.transcribir.apply {
+                beVisibleIf(guardada == null)
+                isEnabled = !CasaTranscripcion.enCurso(uri)
+                text = activity.getString(
+                    if (CasaTranscripcion.enCurso(uri)) R.string.casa_transcribing else R.string.casa_transcribe
+                )
+            }
+            val aviso = when (r) {
+                CasaTranscripcion.Resultado.SinVoz -> R.string.casa_transcript_empty
+                CasaTranscripcion.Resultado.NoDisponible -> R.string.casa_transcript_unavailable
+                CasaTranscripcion.Resultado.DescargandoIdioma -> R.string.casa_transcript_downloading
+                CasaTranscripcion.Resultado.Ocupado -> R.string.casa_transcript_busy
+                CasaTranscripcion.Resultado.Error -> R.string.casa_transcript_error
+                else -> null
+            }
+            if (aviso != null && binding.root.isAttachedToWindow) activity.toast(aviso, Toast.LENGTH_LONG)
+        }
+
+        fun transcribir() {
+            CasaTranscripcion.transcribir(activity, uri)
+            mostrar(null)
+        }
+
+        val oyente: (CasaTranscripcion.Resultado) -> Unit = { r ->
+            if (r == CasaTranscripcion.Resultado.FaltaPermiso) {
+                mostrar(null)
+                activity.toast(R.string.casa_transcript_permission, Toast.LENGTH_LONG)
+                activity.handlePermission(PERMISSION_RECORD_AUDIO) { concedido ->
+                    if (concedido) transcribir()
+                }
+            } else {
+                mostrar(r)
+            }
+        }
+        // Solo mientras la vista está en pantalla, para no retener vistas viejas; al volver se repinta con lo guardado.
+        binding.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                CasaTranscripcion.escuchar(uri, oyente)
+                mostrar(null)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = CasaTranscripcion.olvidar(uri, oyente)
+        })
+        mostrar(null)
+
+        binding.transcribir.setOnClickListener {
+            if (actModeCallback.isSelectable) holder.viewClicked(message) else transcribir()
+        }
+        binding.transcripcion.setOnClickListener {
+            if (actModeCallback.isSelectable) holder.viewClicked(message)
+        }
+        binding.transcripcion.setOnLongClickListener {
+            if (actModeCallback.isSelectable) {
+                holder.viewLongClicked()
+            } else {
+                activity.copyToClipboard(binding.transcripcion.text.toString())
+            }
+            true
+        }
+        return binding
     }
 
     private fun setupVCardView(holder: ViewHolder, parent: LinearLayout, message: Message, attachment: Attachment) {

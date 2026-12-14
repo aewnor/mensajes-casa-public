@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -24,6 +26,8 @@
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
 
+    <!-- Lo pide el reconocedor de voz del sistema para transcribir audios (solo se le pasa el audio del mensaje) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <uses-permission
@@ -44,6 +48,8 @@
     <application
         android:name=".App"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:appCategory="productivity"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_launcher_name"
@@ -200,6 +206,17 @@
             android:label="@string/casa_contacts"
             android:parentActivityName=".activities.CasaActivity" />
 
+        <!-- Google Play Services baja el modelo del lector de texto al instalar la app, no con la primera imagen -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
+
+        <activity
+            android:name=".activities.CasaChatsActivity"
+            android:exported="false"
+            android:label="@string/casa_chats_by_contact"
+            android:parentActivityName=".activities.MainActivity" />
+
         <activity
             android:name=".activities.CasaAppsActivity"
             android:exported="false"
@@ -250,6 +267,10 @@
 
         <receiver
             android:name=".receivers.CasaCocheReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".receivers.CasaActualizacionReceiver"
             android:exported="false" />
 
         <receiver android:name=".receivers.SmsStatusSentReceiver" />

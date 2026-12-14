@@ -35,6 +35,7 @@ object CasaCoche {
         CasaConfig(c).silenciado = false
         CasaRegistro.anotar(c, "coche: desconectado")
         quitarAviso(c)
+        CasaActualizacion.alDesconectarCoche(c)
     }
 
     fun silenciar(c: Context, on: Boolean) {

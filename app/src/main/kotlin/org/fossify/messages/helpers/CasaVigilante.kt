@@ -63,7 +63,7 @@ object CasaVigilante {
         val p = prefs(c)
         // punto de partida: lo guardado, o la última fila actual la primera vez
         val desde = p.getLong("desde", -1).let { if (it < 0) ultimaFila(c) else it }
-        val salientes = ArrayList<Pair<String, String>>()
+        val salientes = ArrayList<Triple<Long, String, String>>()
         var max = desde
         runCatching {
             c.contentResolver.query(
@@ -76,13 +76,13 @@ object CasaVigilante {
                     val texto = it.getString(3)?.trim().orEmpty()
                     // los borradores no son mensajes: escribir a medias en un chat no debe mandar nada
                     if (it.getInt(1) in SALIENTES && texto.isNotEmpty()) {
-                        salientes.add(Pair(it.getString(2).orEmpty(), texto))
+                        salientes.add(Triple(it.getLong(0), it.getString(2).orEmpty(), texto))
                     }
                 }
             }
         }
         p.edit().putLong("desde", max).apply()
-        salientes.forEach { saliente(c, it.first, it.second) }
+        salientes.forEach { saliente(c, it.first, it.second, it.third) }
         marcarEnviados(c)
     }
 
@@ -105,14 +105,14 @@ object CasaVigilante {
     }
 
     /** Lo que escribe el coche: a un chat de WhatsApp si el número es de uno, y si no al webhook. */
-    private fun saliente(c: Context, de: String, texto: String) {
+    private fun saliente(c: Context, id: Long, de: String, texto: String) {
         val cfg = CasaConfig(c)
         var chat = cfg.chatDe(de)
         chat?.let { NotificationBridgeService.charlando(it) }
         if (chat != null && chat.startsWith("@")) {
-            // número de una app: la respuesta va a la última conversación que escribió; si no tiene chats (un asistente…),
-            // directamente a la app
-            val ultima = cfg.ultimaConversacion(chat.substring(1))
+            // número de una app: la respuesta va al chat elegido en el móvil (escrita dentro de ese chat) o a la última
+            // conversación que escribió; si no tiene chats (un asistente…), directamente a la app
+            val ultima = CasaChats.tomarPendiente(chat.substring(1)) ?: cfg.ultimaConversacion(chat.substring(1))
             if (ultima == null) {
                 aApp(c, cfg, chat.substring(1), texto.replaceFirstChar { it.uppercase() })
                 return
@@ -120,6 +120,9 @@ object CasaVigilante {
             chat = ultima
         }
         if (chat != null) {
+            val destino = chat
+            // para enseñarla luego dentro de su chat
+            ensureBackgroundThread { CasaChats.anotarSaliente(c, id, destino) }
             val t = texto.replaceFirstChar { it.uppercase() }
             ensureBackgroundThread {
                 val r = NotificationBridgeService.responder(c, chat, t)

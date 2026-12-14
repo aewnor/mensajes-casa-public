@@ -203,6 +203,50 @@
 
             </RelativeLayout>
 
+            <RelativeLayout
+                android:id="@+id/casa_voice_notes_holder"
+                style="@style/SettingsHolderTextViewStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/casa_voice_notes_label"
+                    style="@style/SettingsTextLabelStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/casa_voice_notes" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/casa_voice_notes"
+                    style="@style/SettingsTextValueStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/casa_voice_notes_label" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
+                android:id="@+id/casa_images_holder"
+                style="@style/SettingsHolderTextViewStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/casa_images_label"
+                    style="@style/SettingsTextLabelStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/casa_images" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/casa_images"
+                    style="@style/SettingsTextValueStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/casa_images_label" />
+
+            </RelativeLayout>
+
             <include layout="@layout/divider" />
 
             <TextView
@@ -635,6 +679,51 @@
                 android:padding="@dimen/activity_margin"
                 android:textSize="@dimen/smaller_text_size"
                 android:textIsSelectable="true" />
+
+            <include layout="@layout/divider" />
+
+            <TextView
+                style="@style/SettingsSectionLabelStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/casa_updates" />
+
+            <RelativeLayout
+                android:id="@+id/casa_update_holder"
+                style="@style/SettingsHolderSwitchStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyMaterialSwitch
+                    android:id="@+id/casa_update"
+                    style="@style/SettingsSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/casa_update_auto" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
+                android:id="@+id/casa_update_check_holder"
+                style="@style/SettingsHolderTextViewStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/casa_update_check_label"
+                    style="@style/SettingsTextLabelStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/casa_update_check" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/casa_update_status"
+                    style="@style/SettingsTextValueStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/casa_update_check_label" />
+
+            </RelativeLayout>
 
             <include layout="@layout/divider" />
 
