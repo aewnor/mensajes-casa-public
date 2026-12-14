@@ -94,7 +94,7 @@
     <string name="casa_car_muted">Silenciado hasta la próxima conexión</string>
     <string name="casa_car_mute">Silenciar</string>
     <string name="casa_car_unmute">Reactivar</string>
-    <string name="casa_transcribe">Transcribir</string>
+    <string name="casa_transcribe">Transcribir (beta)</string>
     <string name="casa_transcribing">Transcribiendo…</string>
     <string name="casa_transcript_empty">No se ha reconocido ninguna voz en este audio</string>
     <string name="casa_transcript_unavailable">Este teléfono no tiene reconocimiento de voz en el dispositivo (hace falta Android 13 o superior con Servicios de voz de Google u otro)</string>
@@ -102,7 +102,7 @@
     <string name="casa_transcript_error">No se ha podido transcribir el audio</string>
     <string name="casa_transcript_busy">Ya se está transcribiendo otro audio; espera a que acabe</string>
     <string name="casa_transcript_permission">El reconocimiento de voz necesita el permiso del micrófono (no se graba nada: solo se transcribe este audio)</string>
-    <string name="casa_voice_notes">Transcribir los audios de WhatsApp</string>
+    <string name="casa_voice_notes">Transcribir los audios de WhatsApp (beta)</string>
     <string name="casa_voice_notes_off">Desactivado – toca para elegir la carpeta de notas de voz de WhatsApp</string>
     <string name="casa_voice_notes_on">Activado: el coche recibe el texto (carpeta %s)</string>
     <string name="casa_voice_notes_hint">Cuando llega un audio de WhatsApp, el teléfono lo transcribe con su propio reconocimiento de voz y el coche recibe el texto. Si no se puede transcribir, se envía el aviso de siempre.</string>
@@ -110,17 +110,17 @@
     <string name="casa_voice_notes_disable">Desactivar</string>
     <string name="casa_voice_notes_pick">Abre Android › media › com.whatsapp › WhatsApp › Media › WhatsApp Voice Notes y toca «Usar esta carpeta»</string>
     <string name="casa_voice_notes_error">No se ha podido acceder a esa carpeta</string>
-    <string name="casa_chats_by_contact">Chats por contacto</string>
+    <string name="casa_chats_by_contact">Chats por contacto (beta)</string>
     <string name="casa_chats_hint">Los mensajes de esta app agrupados por contacto o grupo. Toca el lápiz (o mantén pulsado) para ponerle un apodo: el coche leerá el apodo en lugar del nombre completo.</string>
     <string name="casa_chats_all">Todos los mensajes</string>
     <string name="casa_chats_other">Otros</string>
     <string name="casa_chats_unread">%1$d sin leer</string>
-    <string name="casa_nickname">Apodo</string>
-    <string name="casa_nickname_title">Apodo de %1$s</string>
+    <string name="casa_nickname">Apodo (beta)</string>
+    <string name="casa_nickname_title">Apodo de %1$s (beta)</string>
     <string name="casa_nickname_hint">El coche lee este nombre en lugar del completo (también en los grupos). Se guarda solo en este móvil.</string>
     <string name="casa_nickname_remove">Quitar</string>
     <string name="casa_image_text">Envío una imagen con el texto: %1$s</string>
-    <string name="casa_images">Leer el texto de las imágenes de WhatsApp</string>
+    <string name="casa_images">Leer el texto de las imágenes de WhatsApp (beta)</string>
     <string name="casa_images_off">Desactivado – toca para elegir la carpeta WhatsApp Images</string>
     <string name="casa_images_on">Activado: el coche recibe el texto de las imágenes (carpeta %s)</string>
     <string name="casa_images_hint">Cuando llega una imagen, el teléfono lee su texto (en el propio móvil, la imagen no sale de él) y el coche recibe «Envío una imagen con el texto: …». Si no tiene texto, se envía el aviso de siempre. WhatsApp tiene que descargar las fotos automáticamente.</string>
@@ -129,7 +129,7 @@
         <item quantity="one">%1$d chat</item>
         <item quantity="other">%1$d chats</item>
     </plurals>
-    <string name="casa_updates">Actualizaciones</string>
+    <string name="casa_updates">Actualizaciones (beta)</string>
     <string name="casa_update_auto">Actualizar sola</string>
     <string name="casa_update_check">Buscar ahora</string>
     <string name="casa_update_status">%1$s · última comprobación: %2$s</string>

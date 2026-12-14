@@ -94,7 +94,7 @@
     <string name="casa_car_muted">Silenciat fins a la propera connexió</string>
     <string name="casa_car_mute">Silencia</string>
     <string name="casa_car_unmute">Reactiva</string>
-    <string name="casa_transcribe">Transcriu</string>
+    <string name="casa_transcribe">Transcriu (beta)</string>
     <string name="casa_transcribing">S\'està transcrivint…</string>
     <string name="casa_transcript_empty">No s\'ha reconegut cap veu en aquest àudio</string>
     <string name="casa_transcript_unavailable">Aquest telèfon no té reconeixement de veu al dispositiu (cal Android 13 o posterior amb Serveis de veu de Google o similar)</string>
@@ -102,7 +102,7 @@
     <string name="casa_transcript_error">No s\'ha pogut transcriure l\'àudio</string>
     <string name="casa_transcript_busy">Ja s\'està transcrivint un altre àudio; espera que acabi</string>
     <string name="casa_transcript_permission">El reconeixement de veu necessita el permís del micròfon (no s\'enregistra res: només es transcriu aquest àudio)</string>
-    <string name="casa_voice_notes">Transcriu els àudios de WhatsApp</string>
+    <string name="casa_voice_notes">Transcriu els àudios de WhatsApp (beta)</string>
     <string name="casa_voice_notes_off">Desactivat – toca per triar la carpeta de notes de veu de WhatsApp</string>
     <string name="casa_voice_notes_on">Activat: el cotxe rep el text (carpeta %s)</string>
     <string name="casa_voice_notes_hint">Quan arriba un àudio de WhatsApp, el telèfon el transcriu amb el seu propi reconeixement de veu i el cotxe rep el text. Si no es pot transcriure, s\'envia l\'avís de sempre.</string>
@@ -110,17 +110,17 @@
     <string name="casa_voice_notes_disable">Desactiva</string>
     <string name="casa_voice_notes_pick">Obre Android › media › com.whatsapp › WhatsApp › Media › WhatsApp Voice Notes i toca «Utilitza aquesta carpeta»</string>
     <string name="casa_voice_notes_error">No s\'ha pogut accedir a aquesta carpeta</string>
-    <string name="casa_chats_by_contact">Xats per contacte</string>
+    <string name="casa_chats_by_contact">Xats per contacte (beta)</string>
     <string name="casa_chats_hint">Els missatges d\'aquesta app agrupats per contacte o grup. Toca el llapis (o mantén premut) per posar-li un àlies: el cotxe llegirà l\'àlies en lloc del nom complet.</string>
     <string name="casa_chats_all">Tots els missatges</string>
     <string name="casa_chats_other">Altres</string>
     <string name="casa_chats_unread">%1$d sense llegir</string>
-    <string name="casa_nickname">Àlies</string>
-    <string name="casa_nickname_title">Àlies de %1$s</string>
+    <string name="casa_nickname">Àlies (beta)</string>
+    <string name="casa_nickname_title">Àlies de %1$s (beta)</string>
     <string name="casa_nickname_hint">El cotxe llegeix aquest nom en lloc del complet (també als grups). Només es desa en aquest mòbil.</string>
     <string name="casa_nickname_remove">Treure</string>
     <string name="casa_image_text">Envio una imatge amb el text: %1$s</string>
-    <string name="casa_images">Llegir el text de les imatges de WhatsApp</string>
+    <string name="casa_images">Llegir el text de les imatges de WhatsApp (beta)</string>
     <string name="casa_images_off">Desactivat – toca per triar la carpeta WhatsApp Images</string>
     <string name="casa_images_on">Activat: el cotxe rep el text de les imatges (carpeta %s)</string>
     <string name="casa_images_hint">Quan arriba una imatge, el telèfon en llegeix el text (al mateix mòbil, la imatge no en surt) i el cotxe rep «Envio una imatge amb el text: …». Si no té text, s\'envia l\'avís de sempre. WhatsApp ha de baixar les fotos automàticament.</string>
@@ -129,7 +129,7 @@
         <item quantity="one">%1$d xat</item>
         <item quantity="other">%1$d xats</item>
     </plurals>
-    <string name="casa_updates">Actualitzacions</string>
+    <string name="casa_updates">Actualitzacions (beta)</string>
     <string name="casa_update_auto">Actualització automàtica</string>
     <string name="casa_update_check">Cerca ara</string>
     <string name="casa_update_status">%1$s · última comprovació: %2$s</string>

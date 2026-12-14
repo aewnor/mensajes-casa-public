@@ -94,7 +94,7 @@
     <string name="casa_car_muted">Muted until the next connection</string>
     <string name="casa_car_mute">Mute</string>
     <string name="casa_car_unmute">Unmute</string>
-    <string name="casa_transcribe">Transcribe</string>
+    <string name="casa_transcribe">Transcribe (beta)</string>
     <string name="casa_transcribing">Transcribing…</string>
     <string name="casa_transcript_empty">No speech recognized in this audio</string>
     <string name="casa_transcript_unavailable">This phone has no on-device speech recognition (Android 13 or later with Speech Services by Google or similar is needed)</string>
@@ -102,7 +102,7 @@
     <string name="casa_transcript_error">The audio could not be transcribed</string>
     <string name="casa_transcript_busy">Another audio is being transcribed; wait until it finishes</string>
     <string name="casa_transcript_permission">Speech recognition needs the microphone permission (nothing is recorded: only this audio is transcribed)</string>
-    <string name="casa_voice_notes">Transcribe WhatsApp voice messages</string>
+    <string name="casa_voice_notes">Transcribe WhatsApp voice messages (beta)</string>
     <string name="casa_voice_notes_off">Off – tap to choose the WhatsApp voice notes folder</string>
     <string name="casa_voice_notes_on">On: the car gets the text (folder %s)</string>
     <string name="casa_voice_notes_hint">When a WhatsApp voice message arrives, the phone transcribes it with its own speech recognition and the car receives the text. If it cannot be transcribed, the usual notice is sent.</string>
@@ -110,17 +110,17 @@
     <string name="casa_voice_notes_disable">Turn off</string>
     <string name="casa_voice_notes_pick">Open Android › media › com.whatsapp › WhatsApp › Media › WhatsApp Voice Notes and tap «Use this folder»</string>
     <string name="casa_voice_notes_error">Could not get access to that folder</string>
-    <string name="casa_chats_by_contact">Chats by contact</string>
+    <string name="casa_chats_by_contact">Chats by contact (beta)</string>
     <string name="casa_chats_hint">Messages of this app grouped by contact or group. Tap the pencil (or long-press) to give a nickname: the car will read it instead of the full name.</string>
     <string name="casa_chats_all">All messages</string>
     <string name="casa_chats_other">Others</string>
     <string name="casa_chats_unread">%1$d unread</string>
-    <string name="casa_nickname">Nickname</string>
-    <string name="casa_nickname_title">Nickname for %1$s</string>
+    <string name="casa_nickname">Nickname (beta)</string>
+    <string name="casa_nickname_title">Nickname for %1$s (beta)</string>
     <string name="casa_nickname_hint">The car reads this name instead of the full one (also in groups). It is kept only on this phone.</string>
     <string name="casa_nickname_remove">Remove</string>
     <string name="casa_image_text">I\'m sending an image with the text: %1$s</string>
-    <string name="casa_images">Read the text of WhatsApp images</string>
+    <string name="casa_images">Read the text of WhatsApp images (beta)</string>
     <string name="casa_images_off">Off – tap to choose the WhatsApp Images folder</string>
     <string name="casa_images_on">On: the car gets the text of the images (folder %s)</string>
     <string name="casa_images_hint">When an image arrives, the phone reads its text (on the device, the image does not leave the phone) and the car gets «I\'m sending an image with the text: …». Without text, the usual notice is sent. WhatsApp must download photos automatically.</string>
@@ -129,7 +129,7 @@
         <item quantity="one">%1$d chat</item>
         <item quantity="other">%1$d chats</item>
     </plurals>
-    <string name="casa_updates">Updates</string>
+    <string name="casa_updates">Updates (beta)</string>
     <string name="casa_update_auto">Update automatically</string>
     <string name="casa_update_check">Check now</string>
     <string name="casa_update_status">%1$s · last check: %2$s</string>
