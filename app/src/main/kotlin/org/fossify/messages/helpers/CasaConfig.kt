@@ -25,6 +25,11 @@ class CasaConfig(context: Context) {
         get() = p.getString("notas_voz_carpeta", "").orEmpty()
         set(v) = p.edit().putString("notas_voz_carpeta", v).apply()
 
+    /** Idioma de los audios para el reconocedor de voz propio (ver [CasaVosk]): «es» o «ca». */
+    var vozIdioma: String
+        get() = p.getString("voz_idioma", null)?.takeIf { it in CasaVosk.idiomas() } ?: CasaVosk.idiomaPorDefecto()
+        set(v) = p.edit().putString("voz_idioma", v).apply()
+
     /**
      * Carpeta de imágenes de WhatsApp (URI del árbol con permiso de lectura). Si hay una, el texto de las imágenes que llegan
      * se lee en el teléfono y el coche lo recibe. Vacío = desactivado.

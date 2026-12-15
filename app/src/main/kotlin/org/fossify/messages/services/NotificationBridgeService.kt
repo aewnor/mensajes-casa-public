@@ -121,7 +121,7 @@ class NotificationBridgeService : NotificationListenerService() {
         val numero = cfg.chatVisto("@$paquete")
         if (numero.isEmpty()) CasaRegistro.anotar(this, "notificaciones: no quedan números libres para «$app»")
         val pasar = numero.isNotEmpty() && (prueba || cfg.chatActivo(clave)) && puedePasar(cfg, prueba, clave)
-        val transcribir = CasaNotasVoz.activa(cfg)
+        val transcribir = CasaNotasVoz.activa(this, cfg)
         val imagenes = CasaImagenes.activa(cfg)
         val c = applicationContext
         // lo que lee el coche: el apodo si se le ha puesto (al chat, o a quien escribe en un grupo), si no el nombre
@@ -145,6 +145,10 @@ class NotificationBridgeService : NotificationListenerService() {
                 val va = pasar && i < MAX_POR_AVISO && (prueba || System.currentTimeMillis() - t < RECIENTE_MS)
                 val remitente = if (grupo) "$nombreCoche, ${cfg.nombreCoche(paquete, quien)}"
                 else cfg.apodo(paquete, nombre).ifEmpty { cfg.nombreCoche(paquete, quien) }
+                if (va && !transcribir && CasaNotasVoz.esNotaVoz(paquete, texto)) {
+                    // sin esto no había forma de saber por qué un audio llega sin transcribir
+                    CasaRegistro.anotar(c, "audio de WhatsApp: sin transcribir, ${CasaNotasVoz.porQueNo(c, cfg)}")
+                }
                 if (va && transcribir && CasaNotasVoz.esNotaVoz(paquete, texto)) {
                     // nota de voz: se transcribe y el coche recibe el texto (o el aviso original si no se pudo)
                     CasaNotasVoz.transcribir(c) { transcrito ->

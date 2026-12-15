@@ -561,7 +561,7 @@ class ThreadAdapter(
                 isSelecting = { actModeCallback.isSelectable }
             )
         }.root
-        if (!CasaTranscripcion.soportado()) {
+        if (!CasaTranscripcion.disponible(activity)) {
             parent.addView(audioView)
             return
         }

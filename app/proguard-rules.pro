@@ -56,3 +56,10 @@
     public void startCustomizationActivity();
     protected void onCreate(android.os.Bundle);
 }
+
+# Vosk (reconocedor de voz) va por JNA: sus clases y las de JNA se buscan por nombre desde el código nativo
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { public *; }
+-keep class org.vosk.** { *; }
+-dontwarn java.awt.**
+-dontwarn com.sun.jna.**

@@ -104,9 +104,12 @@
     <string name="casa_transcript_permission">Speech recognition needs the microphone permission (nothing is recorded: only this audio is transcribed)</string>
     <string name="casa_voice_notes">Transcribe WhatsApp voice messages (beta)</string>
     <string name="casa_voice_notes_off">Off – tap to choose the WhatsApp voice notes folder</string>
-    <string name="casa_voice_notes_on">On: the car gets the text (folder %s)</string>
-    <string name="casa_voice_notes_hint">When a WhatsApp voice message arrives, the phone transcribes it with its own speech recognition and the car receives the text. If it cannot be transcribed, the usual notice is sent.</string>
+    <string name="casa_voice_notes_on">On (%2$s): the car gets the text (folder %1$s)</string>
+    <string name="casa_voice_notes_hint">When a WhatsApp voice message arrives, the phone transcribes it with the app\'s own speech recognizer (%1$s, it works with the screen off and the audio never leaves the phone) and the car receives the text. If it cannot be transcribed, the usual notice is sent.</string>
     <string name="casa_voice_notes_change">Change folder</string>
+    <string name="casa_voice_notes_language">Switch to %1$s</string>
+    <string name="casa_voice_notes_model_missing">The speech recognizer is missing (about 40 MB): tap to download it</string>
+    <string name="casa_voice_notes_downloading">Downloading the speech recognizer… %1$d%%</string>
     <string name="casa_voice_notes_disable">Turn off</string>
     <string name="casa_voice_notes_pick">Open Android › media › com.whatsapp › WhatsApp › Media › WhatsApp Voice Notes and tap «Use this folder»</string>
     <string name="casa_voice_notes_error">Could not get access to that folder</string>
