@@ -66,6 +66,13 @@ android {
         }
     }
 
+    // el código nativo de Vosk va comprimido en el APK (Android lo descomprime al instalar): el APK pesa la mitad
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildFeatures {
         viewBinding = true
         buildConfig = true
