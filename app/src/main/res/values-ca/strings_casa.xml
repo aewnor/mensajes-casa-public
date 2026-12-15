@@ -104,9 +104,12 @@
     <string name="casa_transcript_permission">El reconeixement de veu necessita el permís del micròfon (no s\'enregistra res: només es transcriu aquest àudio)</string>
     <string name="casa_voice_notes">Transcriu els àudios de WhatsApp (beta)</string>
     <string name="casa_voice_notes_off">Desactivat – toca per triar la carpeta de notes de veu de WhatsApp</string>
-    <string name="casa_voice_notes_on">Activat: el cotxe rep el text (carpeta %s)</string>
-    <string name="casa_voice_notes_hint">Quan arriba un àudio de WhatsApp, el telèfon el transcriu amb el seu propi reconeixement de veu i el cotxe rep el text. Si no es pot transcriure, s\'envia l\'avís de sempre.</string>
+    <string name="casa_voice_notes_on">Activat (%2$s): el cotxe rep el text (carpeta %1$s)</string>
+    <string name="casa_voice_notes_hint">Quan arriba un àudio de WhatsApp, el telèfon el transcriu amb el reconeixedor de veu de la mateixa app (%1$s; funciona amb la pantalla apagada i l\'àudio no surt del mòbil) i el cotxe rep el text. Si no es pot transcriure, s\'envia l\'avís de sempre.</string>
     <string name="casa_voice_notes_change">Canvia la carpeta</string>
+    <string name="casa_voice_notes_language">Canvia a %1$s</string>
+    <string name="casa_voice_notes_model_missing">Falta el reconeixedor de veu (uns 40 MB): toca per descarregar-lo</string>
+    <string name="casa_voice_notes_downloading">Descarregant el reconeixedor de veu… %1$d %%</string>
     <string name="casa_voice_notes_disable">Desactiva</string>
     <string name="casa_voice_notes_pick">Obre Android › media › com.whatsapp › WhatsApp › Media › WhatsApp Voice Notes i toca «Utilitza aquesta carpeta»</string>
     <string name="casa_voice_notes_error">No s\'ha pogut accedir a aquesta carpeta</string>

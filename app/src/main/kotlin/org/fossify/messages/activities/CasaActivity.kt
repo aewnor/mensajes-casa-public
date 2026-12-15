@@ -31,6 +31,7 @@ import org.fossify.messages.helpers.CasaCoche
 import org.fossify.messages.helpers.CasaConfig
 import org.fossify.messages.helpers.CasaHistorial
 import org.fossify.messages.helpers.CasaNotasVoz
+import org.fossify.messages.helpers.CasaVosk
 import org.fossify.messages.helpers.CasaTranscripcion
 import org.fossify.messages.helpers.CasaHa
 import org.fossify.messages.helpers.CasaRegistro
@@ -63,6 +64,8 @@ class CasaActivity : SimpleActivity() {
                 return@registerForActivityResult
             }
         cfg.notasVozCarpeta = uri.toString()
+        // el reconocedor propio, para que funcione con la pantalla apagada
+        CasaVosk.descargar(this, cfg.vozIdioma)
         setupAjustes()
     }
 
@@ -87,8 +90,15 @@ class CasaActivity : SimpleActivity() {
         setupMaterialScrollListener(scrollingView = binding.casaScrollview, topAppBar = binding.casaAppbar)
     }
 
+    override fun onPause() {
+        super.onPause()
+        CasaVosk.alCambiar = null
+    }
+
     override fun onResume() {
         super.onResume()
+        // el progreso de la descarga del reconocedor de voz se ve en la fila de los audios
+        CasaVosk.alCambiar = { if (!isFinishing && !isDestroyed) setupAjustes() }
         setupTopAppBar(binding.casaAppbar, NavigationIcon.Arrow)
         setupAjustes()
         setupHa()
@@ -160,10 +170,14 @@ class CasaActivity : SimpleActivity() {
         casaBluetooth.text = cfg.bluetoothDispositivos().joinToString { it.nombre }
             .ifEmpty { cfg.bluetoothCoche.ifEmpty { getString(R.string.casa_not_set) } }
         casaBluetoothHolder.setOnClickListener { elegirBluetooth() }
+        val descarga = CasaVosk.progreso
         casaVoiceNotes.text = when {
-            !CasaTranscripcion.soportado() -> getString(R.string.casa_transcript_unavailable)
             cfg.notasVozCarpeta.isEmpty() -> getString(R.string.casa_voice_notes_off)
-            else -> getString(R.string.casa_voice_notes_on, carpetaLegible(cfg.notasVozCarpeta))
+            descarga != null -> getString(R.string.casa_voice_notes_downloading, descarga)
+            !CasaVosk.listo(this@CasaActivity, cfg.vozIdioma) -> getString(R.string.casa_voice_notes_model_missing)
+            else -> getString(
+                R.string.casa_voice_notes_on, carpetaLegible(cfg.notasVozCarpeta), CasaVosk.nombreIdioma(cfg.vozIdioma)
+            )
         }
         casaVoiceNotesHolder.setOnClickListener { notasDeVoz() }
         casaImages.text = if (cfg.imagenesCarpeta.isEmpty()) getString(R.string.casa_images_off)
@@ -271,22 +285,28 @@ class CasaActivity : SimpleActivity() {
 
     /** Activa (eligiendo la carpeta de notas de voz de WhatsApp), cambia o desactiva la transcripción de audios. */
     private fun notasDeVoz() {
-        if (!CasaTranscripcion.soportado()) {
-            toast(R.string.casa_transcript_unavailable)
-            return
-        }
-        // el reconocedor de voz del sistema puede exigir el permiso del micrófono; en segundo plano no se puede pedir
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3)
-        }
         if (cfg.notasVozCarpeta.isEmpty()) {
             elegirCarpeta()
             return
         }
+        // falta el reconocedor propio (o falló la descarga): se descarga al tocar
+        if (CasaVosk.progreso == null && !CasaVosk.listo(this, cfg.vozIdioma)) {
+            CasaVosk.descargar(this, cfg.vozIdioma)
+            setupAjustes()
+            return
+        }
+        val otro = CasaVosk.idiomas().firstOrNull { it != cfg.vozIdioma } ?: cfg.vozIdioma
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.casa_voice_notes)
-            .setMessage(R.string.casa_voice_notes_hint)
+            .setMessage(getString(R.string.casa_voice_notes_hint, CasaVosk.nombreIdioma(cfg.vozIdioma)))
             .setPositiveButton(R.string.casa_voice_notes_change) { _, _ -> elegirCarpeta() }
+            .setNeutralButton(getString(R.string.casa_voice_notes_language, CasaVosk.nombreIdioma(otro))) { _, _ ->
+                // un idioma cada vez: se baja el nuevo y se borra el otro para no ocupar espacio de más
+                cfg.vozIdioma = otro
+                CasaVosk.borrarOtros(this, otro)
+                CasaVosk.descargar(this, otro)
+                setupAjustes()
+            }
             .setNegativeButton(R.string.casa_voice_notes_disable) { _, _ ->
                 runCatching {
                     contentResolver.releasePersistableUriPermission(Uri.parse(cfg.notasVozCarpeta), Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -294,7 +314,6 @@ class CasaActivity : SimpleActivity() {
                 cfg.notasVozCarpeta = ""
                 setupAjustes()
             }
-            .setNeutralButton(org.fossify.commons.R.string.cancel, null)
             .show()
     }
 

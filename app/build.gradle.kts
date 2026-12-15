@@ -40,6 +40,10 @@ android {
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
+        // solo móviles ARM: el reconocedor de voz (Vosk) trae código nativo y x86 solo engordaría el APK
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -59,6 +63,13 @@ android {
             }
         } else {
             logger.warn("Warning: No signing config found. Build will be unsigned.")
+        }
+    }
+
+    // el código nativo de Vosk va comprimido en el APK (Android lo descomprime al instalar): el APK pesa la mitad
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
@@ -157,6 +168,9 @@ dependencies {
     // texto de las imágenes en el propio teléfono, con el modelo de Google Play Services (lo baja Play Services; el APK no
     // lleva el modelo ni su código nativo). La imagen no sale del móvil.
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    // audios a texto con la pantalla apagada: reconocedor Vosk sin conexión (el modelo de idioma se baja al activarlo)
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     ksp(libs.androidx.room.compiler)
     detektPlugins(libs.compose.detekt)
 }

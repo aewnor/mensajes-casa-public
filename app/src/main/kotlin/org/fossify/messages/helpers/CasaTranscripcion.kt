@@ -28,7 +28,10 @@ import java.util.Locale
 import kotlin.math.min
 
 /**
- * Transcripción de audios a texto con el reconocedor de voz del propio teléfono, como el dictado del teclado de Google.
+ * Transcripción de audios a texto en el propio teléfono.
+ *
+ * Si está descargado el reconocedor propio ([CasaVosk]) se usa ese: funciona con la pantalla apagada y en cualquier Android.
+ * Si no, el reconocedor del teléfono, como el dictado del teclado de Google, que solo funciona con la app delante (ver abajo).
  *
  * Usa solo el reconocedor «en el dispositivo» de Android (Android 13+): el audio se decodifica aquí a PCM 16 kHz mono y se
  * le pasa por una tubería, sin grabar el micrófono y sin enviarlo a ningún servidor. Si el idioma no está descargado en el
@@ -64,6 +67,9 @@ object CasaTranscripcion {
     @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
     fun soportado() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
+    /** ¿Se puede transcribir? Con el reconocedor propio descargado, o con el del teléfono (Android 13+). */
+    fun disponible(c: Context) = CasaVosk.listo(c, CasaConfig(c).vozIdioma) || soportado()
+
     fun guardada(c: Context, uri: Uri): String? = prefs(c).getString(uri.toString(), null)
 
     fun enCurso(uri: Uri) = enCurso == uri.toString()
@@ -82,7 +88,10 @@ object CasaTranscripcion {
      * apunta el texto para no repetirlo (los audios de la conversación; las notas de WhatsApp no hace falta).
      */
     fun transcribir(c: Context, uri: Uri, guardar: Boolean = true, alAcabar: ((Resultado) -> Unit)? = null) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val idioma = CasaConfig(c).vozIdioma
+        if (CasaVosk.listo(c, idioma)) {
+            transcribirVosk(c, uri, idioma, guardar, alAcabar)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             transcribir33(c, uri, guardar, alAcabar)
         } else {
             rechazar(uri.toString(), Resultado.NoDisponible, alAcabar)
@@ -92,6 +101,44 @@ object CasaTranscripcion {
     private fun rechazar(clave: String, r: Resultado, alAcabar: ((Resultado) -> Unit)?) {
         avisar(clave, r)
         if (alAcabar != null) handler.post { alAcabar(r) }
+    }
+
+    /** Con el reconocedor propio: no necesita micrófono ni tener la app delante. */
+    private fun transcribirVosk(c: Context, uri: Uri, idioma: String, guardar: Boolean, alAcabar: ((Resultado) -> Unit)?) {
+        val clave = uri.toString()
+        if (enCurso != null) {
+            rechazar(clave, Resultado.Ocupado, alAcabar)
+            return
+        }
+        enCurso = clave
+        alAcabarActual = alAcabar
+        guardarActual = guardar
+        val app = c.applicationContext
+        ensureBackgroundThread {
+            // con la pantalla apagada el móvil podría dormirse a mitad: se le mantiene despierto como mucho 3 minutos
+            val despierto = (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "mensajescasa:transcripcion")
+                .apply { setReferenceCounted(false); acquire(3 * 60_000L) }
+            val r = try {
+                val pcm = decodificar(app, uri)
+                if (pcm == null || pcm.isEmpty()) {
+                    Resultado.Error
+                } else {
+                    val texto = CasaVosk.transcribir(app, idioma, pcm)
+                    when {
+                        texto == null -> Resultado.NoDisponible
+                        texto.isBlank() -> Resultado.SinVoz
+                        else -> Resultado.Texto(texto)
+                    }
+                }
+            } catch (e: Throwable) {
+                CasaRegistro.anotar(app, "reconocedor de voz: falló ($e)")
+                Resultado.Error
+            } finally {
+                runCatching { despierto.release() }
+            }
+            handler.post { terminar(app, clave, r) }
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)

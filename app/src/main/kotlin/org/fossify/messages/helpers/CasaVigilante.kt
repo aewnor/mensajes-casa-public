@@ -109,10 +109,18 @@ object CasaVigilante {
         val cfg = CasaConfig(c)
         var chat = cfg.chatDe(de)
         chat?.let { NotificationBridgeService.charlando(it) }
+        // sin esto no se sabía si la respuesta del coche había llegado a la app (solo el destino, nunca el texto)
+        if (chat == null && CasaConfig.esFicticio(de)) {
+            CasaRegistro.anotar(c, "respuesta del coche a un número de la app que no es de ningún chat: no se envió")
+        }
         if (chat != null && chat.startsWith("@")) {
             // número de una app: la respuesta va al chat elegido en el móvil (escrita dentro de ese chat) o a la última
             // conversación que escribió; si no tiene chats (un asistente…), directamente a la app
             val ultima = CasaChats.tomarPendiente(chat.substring(1)) ?: cfg.ultimaConversacion(chat.substring(1))
+            CasaRegistro.anotar(
+                c, "respuesta del coche a ${NotificationBridgeService.etiquetaDe(c, chat.substring(1))}: va a " +
+                    (ultima?.let { "«${it.substringAfter('|')}»" } ?: "la propia app (no hay ningún chat reciente)")
+            )
             if (ultima == null) {
                 aApp(c, cfg, chat.substring(1), texto.replaceFirstChar { it.uppercase() })
                 return

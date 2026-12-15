@@ -14,7 +14,8 @@ import java.util.ArrayDeque
  * La notificación de WhatsApp solo trae «🎤 Mensaje de voz (0:07)», sin el audio. WhatsApp descarga siempre las notas de
  * voz en `Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes/<semana>/PTT-….opus`; el usuario da acceso de
  * lectura a esa carpeta una vez (selector de carpetas de Android) y aquí se busca la nota recién llegada, se espera a que
- * termine de bajar y se transcribe con [CasaTranscripcion] (reconocedor del teléfono, sin enviar el audio a nadie).
+ * termine de bajar y se transcribe con [CasaTranscripcion] (con el reconocedor propio [CasaVosk], que funciona con la
+ * pantalla apagada; el audio no sale del teléfono).
  *
  * Las notas se transcriben de una en una y en orden. Si algo falla (sin fichero, sin idioma, sin permiso…) se avisa con
  * null y quien llama manda el texto original de la notificación, para no perder el mensaje.
@@ -42,7 +43,14 @@ object CasaNotasVoz {
     fun esNotaVoz(paquete: String, texto: String) = paquete in PAQUETES && texto.trimStart().startsWith(MICROFONO)
 
     /** Hay carpeta elegida y el teléfono puede transcribir. */
-    fun activa(cfg: CasaConfig) = cfg.notasVozCarpeta.isNotEmpty() && CasaTranscripcion.soportado()
+    fun activa(c: Context, cfg: CasaConfig) = cfg.notasVozCarpeta.isNotEmpty() && CasaTranscripcion.disponible(c)
+
+    /** Por qué no se transcribe, para el registro. */
+    fun porQueNo(c: Context, cfg: CasaConfig) = when {
+        cfg.notasVozCarpeta.isEmpty() -> "no se ha elegido la carpeta de notas de voz en Ajustes › Casa"
+        !CasaVosk.listo(c, cfg.vozIdioma) -> "falta descargar el reconocedor de voz en Ajustes › Casa"
+        else -> "desactivada"
+    }
 
     /** Dónde abrir el selector: la carpeta de notas de voz de WhatsApp en la memoria interna. */
     fun carpetaInicial(): Uri = DocumentsContract.buildDocumentUri(

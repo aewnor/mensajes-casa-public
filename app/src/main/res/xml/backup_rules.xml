@@ -5,6 +5,7 @@
     <exclude domain="file" path="casa_chats.json" />
     <exclude domain="file" path="casa_registro.txt" />
     <exclude domain="file" path="casa_ha_cola.json" />
+    <exclude domain="file" path="vosk/" />
     <exclude domain="database" path="." />
     <exclude domain="sharedpref" path="casa_ajustes.xml" />
     <exclude domain="sharedpref" path="casa.xml" />

@@ -104,9 +104,12 @@
     <string name="casa_transcript_permission">El reconocimiento de voz necesita el permiso del micrófono (no se graba nada: solo se transcribe este audio)</string>
     <string name="casa_voice_notes">Transcribir los audios de WhatsApp (beta)</string>
     <string name="casa_voice_notes_off">Desactivado – toca para elegir la carpeta de notas de voz de WhatsApp</string>
-    <string name="casa_voice_notes_on">Activado: el coche recibe el texto (carpeta %s)</string>
-    <string name="casa_voice_notes_hint">Cuando llega un audio de WhatsApp, el teléfono lo transcribe con su propio reconocimiento de voz y el coche recibe el texto. Si no se puede transcribir, se envía el aviso de siempre.</string>
+    <string name="casa_voice_notes_on">Activado (%2$s): el coche recibe el texto (carpeta %1$s)</string>
+    <string name="casa_voice_notes_hint">Cuando llega un audio de WhatsApp, el teléfono lo transcribe con el reconocedor de voz de la propia app (%1$s; funciona con la pantalla apagada y el audio no sale del móvil) y el coche recibe el texto. Si no se puede transcribir, se envía el aviso de siempre.</string>
     <string name="casa_voice_notes_change">Cambiar carpeta</string>
+    <string name="casa_voice_notes_language">Cambiar a %1$s</string>
+    <string name="casa_voice_notes_model_missing">Falta el reconocedor de voz (unos 40 MB): toca para descargarlo</string>
+    <string name="casa_voice_notes_downloading">Descargando el reconocedor de voz… %1$d %%</string>
     <string name="casa_voice_notes_disable">Desactivar</string>
     <string name="casa_voice_notes_pick">Abre Android › media › com.whatsapp › WhatsApp › Media › WhatsApp Voice Notes y toca «Usar esta carpeta»</string>
     <string name="casa_voice_notes_error">No se ha podido acceder a esa carpeta</string>
