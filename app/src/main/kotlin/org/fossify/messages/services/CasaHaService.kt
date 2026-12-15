@@ -166,8 +166,10 @@ class CasaHaService : Service() {
 
     /** Llega una notificación: se confirma (hay 10 s) y se pasa a SMS. */
     private fun notificacion(webSocket: WebSocket, e: JSONObject) {
-        // en la primera ejecución importa ver el evento completo: se deja en el registro tal cual
-        CasaRegistro.anotar(this, "ha: evento recibido " + e.toString().take(400))
+        // solo qué campos trae, no el texto: el registro no debe guardar el contenido de los avisos
+        val campos = (e.keys().asSequence() + (e.optJSONObject("data")?.keys()?.asSequence() ?: emptySequence()))
+            .filter { it != "message" && it != "data" }.distinct().joinToString(",")
+        CasaRegistro.anotar(this, "ha: aviso recibido (campos: $campos)")
         e.optString("hass_confirm_id").takeIf { it.isNotEmpty() }?.let { id ->
             webSocket.send(
                 JSONObject().put("id", siguienteId++).put("type", "mobile_app/push_notification_confirm")

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: la copia en la nube y el paso a otro móvil no llevan el contenido de los mensajes (historial, registro,
+     cola de Home Assistant, copia local de las conversaciones) ni los ajustes de casa (sus secretos van cifrados con una
+     clave de este móvil que no se copia, y la lista de chats lleva nombres de personas y grupos). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="casa_historial.json" />
+        <exclude domain="file" path="casa_chats.json" />
+        <exclude domain="file" path="casa_registro.txt" />
+        <exclude domain="file" path="casa_ha_cola.json" />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="casa_ajustes.xml" />
+        <exclude domain="sharedpref" path="casa.xml" />
+        <exclude domain="sharedpref" path="casa_transcripciones.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="casa_historial.json" />
+        <exclude domain="file" path="casa_chats.json" />
+        <exclude domain="file" path="casa_registro.txt" />
+        <exclude domain="file" path="casa_ha_cola.json" />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="casa_ajustes.xml" />
+        <exclude domain="sharedpref" path="casa.xml" />
+        <exclude domain="sharedpref" path="casa_transcripciones.xml" />
+    </device-transfer>
+</data-extraction-rules>

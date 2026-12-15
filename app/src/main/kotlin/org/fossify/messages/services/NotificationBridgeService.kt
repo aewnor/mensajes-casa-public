@@ -11,8 +11,13 @@ import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.messages.R
+import org.fossify.messages.helpers.CasaActualizacion
+import org.fossify.messages.helpers.CasaChats
 import org.fossify.messages.helpers.CasaConfig
 import org.fossify.messages.helpers.CasaHistorial
+import org.fossify.messages.helpers.CasaImagenes
+import org.fossify.messages.helpers.CasaNotasVoz
 import org.fossify.messages.helpers.CasaRegistro
 import org.fossify.messages.helpers.CasaSms
 import java.util.concurrent.ConcurrentHashMap
@@ -29,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
 class NotificationBridgeService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        CasaActualizacion.quizaComprobar(this)
         val paquete = sbn.packageName
         val n = sbn.notification
         val prueba = paquete == packageName && n.extras.getBoolean(EXTRA_PRUEBA) && System.currentTimeMillis() < pruebaHasta
@@ -50,6 +56,37 @@ class NotificationBridgeService : NotificationListenerService() {
         if (esChat) chat(cfg, paquete, n, titulo, mensajes!!, prueba) else generica(cfg, paquete, n, titulo)
     }
 
+    /**
+     * Al (re)conectar el servicio (arranque, o Android cerró el proceso) el mapa de acciones «Responder» está vacío: se rehace
+     * con las notificaciones que siguen en la barra, sin pasar nada al coche ni tocar el historial.
+     */
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        CasaActualizacion.quizaComprobar(this)
+        val activas = runCatching { activeNotifications }.getOrNull() ?: return
+        val cfg = CasaConfig(this)
+        cfg.migrar()
+        var n = 0
+        for (sbn in activas) {
+            val paquete = sbn.packageName
+            if (paquete == packageName || !cfg.appActiva(paquete)) continue
+            val notif = sbn.notification
+            if (notif.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
+            val accion = accionResponder(notif) ?: continue
+            val x = notif.extras
+            val clave = if (x.getParcelableArray(Notification.EXTRA_MESSAGES) != null) {
+                val titulo = (x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: x.getCharSequence(Notification.EXTRA_TITLE))
+                    ?.toString()?.trim().orEmpty()
+                val nombre = CasaConfig.nombreLimpio(titulo)
+                if (nombre.isEmpty()) continue
+                "$paquete|$nombre"
+            } else "@$paquete"
+            // lo que llegue después por onNotificationPosted manda: aquí solo se rellena lo que falta
+            if (acciones.putIfAbsent(clave, accion) == null) n++
+        }
+        if (n > 0) CasaRegistro.anotar(this, "notificaciones: recuperadas $n respuestas pendientes")
+    }
+
     /** «Solo en el coche» no frena la respuesta a lo que se acaba de escribir a ese chat o app (también desde el móvil). */
     private fun puedePasar(cfg: CasaConfig, prueba: Boolean, clave: String) =
         prueba || (cfg.puente && CasaSms.esPredeterminada(this) && (CasaSms.puedePasar(this, cfg) || enCharla(clave)))
@@ -64,7 +101,7 @@ class NotificationBridgeService : NotificationListenerService() {
         val yo = x.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)?.toString()
         accionResponder(n)?.let { acciones[clave] = it }
 
-        val nuevos = ArrayList<Triple<Long, String, String>>()
+        val nuevos = ArrayList<Nuevo>()
         for (p: Parcelable in mensajes) {
             val b = p as? Bundle ?: continue
             val texto = b.getCharSequence("text")?.toString() ?: continue
@@ -73,7 +110,7 @@ class NotificationBridgeService : NotificationListenerService() {
             // sin remitente (o el propio usuario) = lo que ha escrito él
             if (quien == null || quien == yo) continue
             if (vistos.putIfAbsent("$clave|$t|$texto", System.currentTimeMillis()) != null) continue
-            nuevos.add(Triple(t, quien, texto))
+            nuevos.add(Nuevo(t, quien, texto, CasaImagenes.uriAdjunta(b)))
         }
         // olvidar solo lo viejo: vaciarlo de golpe hacía que los mensajes que repite la notificación volvieran al historial
         if (vistos.size > 600) vistos.entries.removeIf { System.currentTimeMillis() - it.value > OLVIDAR_MS }
@@ -83,20 +120,60 @@ class NotificationBridgeService : NotificationListenerService() {
         // todos los mensajes de la app salen del mismo número (el contacto «WhatsApp», «Telegram»…); la respuesta va a la última conversación
         val numero = cfg.chatVisto("@$paquete")
         if (numero.isEmpty()) CasaRegistro.anotar(this, "notificaciones: no quedan números libres para «$app»")
-        cfg.ultimaConversacion(paquete, clave)
         val pasar = numero.isNotEmpty() && (prueba || cfg.chatActivo(clave)) && puedePasar(cfg, prueba, clave)
+        val transcribir = CasaNotasVoz.activa(cfg)
+        val imagenes = CasaImagenes.activa(cfg)
+        val c = applicationContext
+        // lo que lee el coche: el apodo si se le ha puesto (al chat, o a quien escribe en un grupo), si no el nombre
+        val nombreCoche = cfg.nombreCoche(paquete, nombre)
+        /** Deja el mensaje en la bandeja, lo apunta en su chat (para agruparlo) y en el historial. */
+        fun dejar(t: Long, quien: String, cuerpo: String, anotado: String): Boolean {
+            val ok = CasaSms.insertar(c, numero, cuerpo) == CasaSms.OK
+            if (ok) {
+                // la respuesta dictada al número de la app va al último chat que de verdad se ha pasado al coche;
+                // un chat desactivado o silenciado que escribe después no debe quedarse con ella
+                cfg.ultimaConversacion(paquete, clave)
+                CasaChats.anotarEntrante(c, numero, cuerpo, clave)
+            }
+            CasaHistorial.anadir(c, CasaHistorial.Entrada(t, clave, app, nombre, quien, anotado, grupo, ok))
+            return ok
+        }
         ensureBackgroundThread {
-            nuevos.forEachIndexed { i, (t, quien, texto) ->
+            nuevos.forEachIndexed { i, m ->
+                val (t, quien, texto) = m
                 // una notificación repite los mensajes anteriores: solo los recientes y no más de tres
-                var va = pasar && i < MAX_POR_AVISO && (prueba || System.currentTimeMillis() - t < RECIENTE_MS)
-                if (va) {
-                    val corto = if (texto.length > 300) texto.substring(0, 300) + "…" else texto
-                    va = CasaSms.insertar(this, numero, if (grupo) "$nombre, $quien: $corto" else "$quien: $corto") == CasaSms.OK
+                val va = pasar && i < MAX_POR_AVISO && (prueba || System.currentTimeMillis() - t < RECIENTE_MS)
+                val remitente = if (grupo) "$nombreCoche, ${cfg.nombreCoche(paquete, quien)}"
+                else cfg.apodo(paquete, nombre).ifEmpty { cfg.nombreCoche(paquete, quien) }
+                if (va && transcribir && CasaNotasVoz.esNotaVoz(paquete, texto)) {
+                    // nota de voz: se transcribe y el coche recibe el texto (o el aviso original si no se pudo)
+                    CasaNotasVoz.transcribir(c) { transcrito ->
+                        ensureBackgroundThread {
+                            val cuerpo = if (transcrito != null) "$remitente (audio): ${recortar(transcrito, 600)}" else "$remitente: $texto"
+                            dejar(t, quien, cuerpo, if (transcrito != null) "$texto $transcrito" else texto)
+                        }
+                    }
+                    return@forEachIndexed
                 }
-                CasaHistorial.anadir(this, CasaHistorial.Entrada(t, clave, app, nombre, quien, texto, grupo, va))
+                if (va && imagenes && CasaImagenes.esImagen(paquete, texto, m.imagen)) {
+                    // imagen: se lee su texto en el teléfono; sin texto (o si falla) va el aviso de siempre
+                    CasaImagenes.leer(c, m.imagen, paquete in CasaNotasVoz.PAQUETES) { leido ->
+                        val cuerpo = if (leido != null) {
+                            val pie = CasaImagenes.pie(texto)
+                            val frase = c.getString(R.string.casa_image_text, leido)
+                            "$remitente: " + (if (pie.isNotEmpty()) "${recortar(pie, 200)}. " else "") + frase
+                        } else "$remitente: ${recortar(texto, 300)}"
+                        dejar(t, quien, cuerpo, if (leido != null) "$texto [$leido]" else texto)
+                    }
+                    return@forEachIndexed
+                }
+                if (va) dejar(t, quien, "$remitente: ${recortar(texto, 300)}", texto)
+                else CasaHistorial.anadir(c, CasaHistorial.Entrada(t, clave, app, nombre, quien, texto, grupo, false))
             }
         }
     }
+
+    private data class Nuevo(val t: Long, val quien: String, val texto: String, val imagen: android.net.Uri?)
 
     private fun generica(cfg: CasaConfig, paquete: String, n: Notification, titulo: String) {
         val x = n.extras
@@ -127,6 +204,8 @@ class NotificationBridgeService : NotificationListenerService() {
             CasaHistorial.anadir(this, CasaHistorial.Entrada(ahora, clave, app, app, titulo, texto, false, va))
         }
     }
+
+    private fun recortar(texto: String, max: Int) = if (texto.length > max) texto.substring(0, max) + "…" else texto
 
     private fun accionResponder(n: Notification): Notification.Action? =
         n.actions?.firstOrNull { a -> a.remoteInputs?.isNotEmpty() == true }
@@ -180,7 +259,7 @@ class NotificationBridgeService : NotificationListenerService() {
 
         /**
          * Conversación (`paquete|chat`) o app (`@paquete`) → su acción «Responder» (vale mientras la app no la invalide;
-         * se pierde si se cierra el proceso).
+         * si se cierra el proceso, onListenerConnected la rehace con las notificaciones que siguen en la barra).
          */
         private val acciones = ConcurrentHashMap<String, Notification.Action>()
 

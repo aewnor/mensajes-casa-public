@@ -42,3 +42,18 @@ jobs:
           cp app/build/outputs/apk/foss/release/*.apk mensajes-casa.apk
           gh release upload "ci-$GITHUB_RUN_ID" mensajes-casa.apk --clobber
           gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^ci-' | tail -n +4 | xargs -r -n1 gh release delete --yes --cleanup-tag
+      - name: Versión estable en la rama principal (la que busca la actualización automática)
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOMBRE=$(grep '^VERSION_NAME=' gradle.properties | cut -d= -f2)
+          CODIGO=$(grep '^VERSION_CODE=' gradle.properties | cut -d= -f2)
+          TAG="v$NOMBRE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::$TAG ya existe: no se toca (sube VERSION_CODE y VERSION_NAME para publicar otra)"
+            exit 0
+          fi
+          cp mensajes-casa.apk "mensajes-casa-$NOMBRE.apk"
+          printf 'Mensajes casa %s\n\nversionCode: %s\nsha256: %s\n' "$NOMBRE" "$CODIGO" "$(sha256sum "mensajes-casa-$NOMBRE.apk" | cut -d' ' -f1)" > notas.txt
+          gh release create "$TAG" "mensajes-casa-$NOMBRE.apk" --title "$NOMBRE" --notes-file notas.txt --target "$GITHUB_SHA" --latest

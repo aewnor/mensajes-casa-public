@@ -138,6 +138,7 @@ import org.fossify.messages.extensions.isImageMimeType
 import org.fossify.messages.extensions.launchConversationDetails
 import org.fossify.messages.extensions.markMessageRead
 import org.fossify.messages.extensions.markThreadMessagesRead
+import org.fossify.messages.helpers.CasaChats
 import org.fossify.messages.helpers.CasaConfig
 import org.fossify.messages.helpers.CasaContactos
 import org.fossify.messages.services.NotificationBridgeService
@@ -233,6 +234,12 @@ class ThreadActivity : SimpleActivity() {
 
     private var isAttachmentPickerVisible = false
 
+    /** Viendo solo un chat de una app (ver CasaChatsActivity): su clave y la app; null = la conversación entera. */
+    private var casaChat: String? = null
+    private var casaPaquete: String = ""
+    /** Lo que se envíe desde aquí a partir de ahora es de este chat, aunque aún no esté apuntado. */
+    private val casaDesde = (System.currentTimeMillis() / 1000).toInt()
+
     private val binding by viewBinding(ActivityThreadBinding::inflate)
 
     override fun onNewIntent(intent: Intent) {
@@ -267,6 +274,8 @@ class ThreadActivity : SimpleActivity() {
             binding.threadToolbar.title = it
         }
         isRecycleBin = intent.getBooleanExtra(IS_RECYCLE_BIN, false)
+        casaPaquete = intent.getStringExtra(CasaChatsActivity.EXTRA_PAQUETE).orEmpty()
+        casaChat = intent.getStringExtra(CASA_CHAT)?.takeIf { casaPaquete.isNotEmpty() }
         isLaunchedFromShortcut = intent.getBooleanExtra(IS_LAUNCHED_FROM_SHORTCUT, false)
 
         bus = EventBus.getDefault()
@@ -383,6 +392,9 @@ class ThreadActivity : SimpleActivity() {
 
             // chat de una app (WhatsApp, un asistente…): su icono abre la app para seguir allí
             val app = appDelChat(firstPhoneNumber)
+            findItem(R.id.casa_chats).isVisible = casaChat == null && app != null && !isRecycleBin &&
+                CasaConfig(this@ThreadActivity).chats().any { it.startsWith("$app|") }
+            findItem(R.id.casa_nickname).isVisible = !casaChat.isNullOrEmpty() && !isRecycleBin
             findItem(R.id.casa_open_app).apply {
                 isVisible = app != null && !isRecycleBin
                 if (app != null) {
@@ -426,6 +438,14 @@ class ThreadActivity : SimpleActivity() {
             R.id.manage_people -> managePeople()
             R.id.mark_as_unread -> markAsUnread()
             R.id.casa_open_app -> abrirApp()
+            R.id.casa_chats -> appDelChat(participants.firstOrNull()?.phoneNumbers?.firstOrNull()?.value)?.let {
+                CasaChatsActivity.abrir(this, threadId, conversation?.title ?: binding.threadToolbar.title?.toString().orEmpty(), it)
+            }
+            R.id.casa_nickname -> casaChat?.takeIf { it.isNotEmpty() }?.let { chat ->
+                CasaChats.editarApodo(this, CasaConfig(this), casaPaquete, CasaConfig.nombreLimpio(chat.substringAfter('|'))) {
+                    setupThreadTitle()
+                }
+            }
             else -> return false
         }
 
@@ -474,7 +494,7 @@ class ThreadActivity : SimpleActivity() {
             messages = messages
                 .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
                 .toSortedMessages()
-            if (messages.size > MESSAGES_LIMIT) {
+            if (messages.size > MESSAGES_LIMIT && casaChat == null) {
                 messages = messages.takeLast(MESSAGES_LIMIT)
             }
 
@@ -512,7 +532,7 @@ class ThreadActivity : SimpleActivity() {
 
             val cachedMessagesCode = messages.hashCode()
             if (!isRecycleBin) {
-                messages = getMessages(threadId)
+                messages = getMessages(threadId, limit = if (casaChat != null) CASA_LIMITE else MESSAGES_LIMIT)
                 if (config.useRecycleBin) {
                     val recycledMessages = messagesDB.getThreadMessagesFromRecycleBin(threadId)
                     messages = messages.filterNotInByKey(recycledMessages) { it.getStableId() }
@@ -1088,7 +1108,29 @@ class ThreadActivity : SimpleActivity() {
         }
     }
 
+    /** Viendo un chat de una app: solo sus mensajes. */
+    private fun casaFiltrar(lista: List<Message>): List<Message> {
+        val chat = casaChat ?: return lista
+        val cfg = CasaConfig(this)
+        val asignados = CasaChats.asignar(this, cfg, casaPaquete, cfg.numeroDeApp(casaPaquete), lista, chat, casaDesde)
+        val grupo = CasaChats.grupoDe(chat)
+        return lista.filter { asignados[it.getStableId()] == grupo }
+    }
+
+    /** Nombre del chat que se está viendo (o «Otros»). */
+    private fun casaTitulo(): String {
+        val chat = casaChat ?: return ""
+        if (chat.isEmpty()) return getString(R.string.casa_chats_other)
+        val nombre = CasaConfig.nombreLimpio(chat.substringAfter('|'))
+        return CasaConfig(this).apodo(casaPaquete, nombre).ifEmpty { nombre }
+    }
+
     private fun setupThreadTitle() {
+        if (casaChat != null) {
+            binding.threadToolbar.title = casaTitulo()
+            binding.threadToolbar.subtitle = NotificationBridgeService.etiquetaDe(this, casaPaquete)
+            return
+        }
         val title = conversation?.title
         binding.threadToolbar.title = if (!title.isNullOrEmpty()) {
             title
@@ -1361,7 +1403,7 @@ class ThreadActivity : SimpleActivity() {
             return emptyList()
         }
 
-        val messageSnapshot = messages.toSortedMessages()
+        val messageSnapshot = casaFiltrar(messages.toSortedMessages())
         val items = ArrayList<ThreadItem>()
 
         val subscriptionIdToSimId = HashMap<Int, String>()
@@ -1702,6 +1744,8 @@ class ThreadActivity : SimpleActivity() {
 
         try {
             refreshedSinceSent = false
+            // escrito dentro de un chat de una app: la respuesta va a ese chat y no al último que escribió
+            casaChat?.takeIf { it.isNotEmpty() }?.let { CasaChats.responderEn(casaPaquete, it) }
             sendMessageCompat(text, addresses, subscriptionId, attachments, messageToResend)
             ensureBackgroundThread {
                 val existingMessages = messages.toSortedMessages()
@@ -2231,5 +2275,10 @@ class ThreadActivity : SimpleActivity() {
         private const val MIN_DATE_TIME_DIFF_SECS = 300
         private const val SCROLL_TO_BOTTOM_FAB_LIMIT = 20
         private const val PREFETCH_THRESHOLD = 45
+
+        /** Clave del chat de una app (`paquete|chat`, o vacía para «Otros») cuyos mensajes se enseñan solos. */
+        const val CASA_CHAT = "casa_chat"
+        /** Mensajes que se cargan de golpe al ver un chat: sus mensajes van mezclados con los de los demás chats de la app. */
+        private const val CASA_LIMITE = 3000
     }
 }

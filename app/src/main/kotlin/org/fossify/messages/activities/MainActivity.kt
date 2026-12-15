@@ -560,6 +560,15 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun handleConversationClick(any: Any) {
+        // la conversación de una app con chats (WhatsApp…): primero sus chats agrupados por contacto
+        (any as? Conversation)?.let { c ->
+            val cfg = org.fossify.messages.helpers.CasaConfig(this)
+            val app = org.fossify.messages.helpers.CasaContactos.appDeNumero(this, cfg, c.phoneNumber)
+            if (!c.isGroupConversation && app != null && app != packageName && cfg.chats().any { it.startsWith("$app|") }) {
+                CasaChatsActivity.abrir(this, c.threadId, c.title, app)
+                return
+            }
+        }
         Intent(this, ThreadActivity::class.java).apply {
             val conversation = any as Conversation
             putExtra(THREAD_ID, conversation.threadId)

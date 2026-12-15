@@ -10,6 +10,16 @@
         android:visible="false"
         app:showAsAction="always" />
     <item
+        android:id="@+id/casa_chats"
+        android:title="@string/casa_chats_by_contact"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/casa_nickname"
+        android:title="@string/casa_nickname"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/dial_number"
         android:icon="@drawable/ic_phone_vector"
         android:showAsAction="always"
