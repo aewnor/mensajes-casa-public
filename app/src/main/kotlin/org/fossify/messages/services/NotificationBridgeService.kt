@@ -62,6 +62,7 @@ class NotificationBridgeService : NotificationListenerService() {
      */
     override fun onListenerConnected() {
         super.onListenerConnected()
+        instancia = this
         CasaActualizacion.quizaComprobar(this)
         val activas = runCatching { activeNotifications }.getOrNull() ?: return
         val cfg = CasaConfig(this)
@@ -85,6 +86,16 @@ class NotificationBridgeService : NotificationListenerService() {
             if (acciones.putIfAbsent(clave, accion) == null) n++
         }
         if (n > 0) CasaRegistro.anotar(this, "notificaciones: recuperadas $n respuestas pendientes")
+    }
+
+    override fun onListenerDisconnected() {
+        if (instancia === this) instancia = null
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        if (instancia === this) instancia = null
+        super.onDestroy()
     }
 
     /** «Solo en el coche» no frena la respuesta a lo que se acaba de escribir a ese chat o app (también desde el móvil). */
@@ -267,6 +278,31 @@ class NotificationBridgeService : NotificationListenerService() {
          */
         private val acciones = ConcurrentHashMap<String, Notification.Action>()
 
+        /** El servicio conectado, para leer las notificaciones que siguen en la barra al responder. */
+        @Volatile
+        private var instancia: NotificationBridgeService? = null
+
+        /**
+         * La acción «Responder» de la notificación que sigue en la barra para [clave]: la de ahora y no la guardada, porque una
+         * app puede rehacer el aviso y dejar sin valor el botón de antes (y entonces la respuesta no llega a nadie).
+         */
+        private fun accionViva(clave: String): Notification.Action? {
+            val servicio = instancia ?: return null
+            val paquete = clave.removePrefix("@").substringBefore('|')
+            val activas = runCatching { servicio.activeNotifications }.getOrNull() ?: return null
+            return activas.asSequence()
+                .filter { it.packageName == paquete && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+                .filter { sbn ->
+                    if (clave.startsWith("@")) return@filter true
+                    val x = sbn.notification.extras
+                    val titulo = (x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: x.getCharSequence(Notification.EXTRA_TITLE))
+                        ?.toString()?.trim().orEmpty()
+                    "$paquete|${CasaConfig.nombreLimpio(titulo)}" == clave
+                }
+                .sortedByDescending { it.postTime }
+                .firstNotNullOfOrNull { servicio.accionResponder(it.notification) }
+        }
+
         fun etiquetaDe(c: Context, paquete: String): String = runCatching {
             val pm = c.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(paquete, PackageManager.ApplicationInfoFlags.of(0))).toString()
@@ -277,7 +313,9 @@ class NotificationBridgeService : NotificationListenerService() {
          * «Responder»). Devuelve qué pasó, para el registro y la pantalla.
          */
         fun responder(c: Context, clave: String, texto: String): String {
-            val a = acciones[clave]
+            val viva = accionViva(clave)
+            if (viva != null) acciones[clave] = viva
+            val a = viva ?: acciones[clave]
                 ?: return if (clave.startsWith("@")) "la app no ha mandado ningún aviso con «Responder» desde que arrancó el móvil: no se envió"
                 else "su aviso ya no está: no se envió"
             return try {
@@ -286,8 +324,9 @@ class NotificationBridgeService : NotificationListenerService() {
                 ris.forEach { res.putCharSequence(it.resultKey, texto) }
                 val i = Intent()
                 RemoteInput.addResultsToIntent(ris, i, res)
+                if (android.os.Build.VERSION.SDK_INT >= 28) RemoteInput.setResultsSource(i, RemoteInput.SOURCE_FREE_FORM_INPUT)
                 a.actionIntent.send(c, 0, i)
-                "enviado"
+                if (viva != null) "enviado" else "enviado con el botón guardado (el aviso ya no está en la barra)"
             } catch (e: Exception) {
                 acciones.remove(clave)
                 "falló: $e"
