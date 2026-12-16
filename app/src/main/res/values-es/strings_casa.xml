@@ -74,6 +74,11 @@
     <string name="casa_contact_id">Id que se manda a Home Assistant (por defecto, el nombre)</string>
     <string name="casa_contact_prefix">Prefijo del comando (opcional)</string>
     <string name="casa_contact_reply">Contestar «Enviado» por SMS tras mandarlo</string>
+    <string name="casa_contact_assist">Entender la frase con Assist de Home Assistant (beta)</string>
+    <string name="casa_contact_assist_short">Assist</string>
+    <string name="casa_contact_agent">Agente de Assist (opcional, p. ej. conversation.home_assistant)</string>
+    <string name="casa_contact_reply_assist">Devolver por SMS lo que contesta Home Assistant</string>
+    <string name="casa_contacts_assist_help">Con Assist, lo que escribes («encender calefacción») lo entiende y lo hace Home Assistant con la URL y el token de aquí, y su respuesta vuelve desde el contacto. No dispara el evento de comando.</string>
     <string name="casa_contact_delete">Borrar</string>
     <string name="casa_contacts_no_permission">Sin el permiso de contactos el comando sigue valiendo por el número, pero el coche no conocerá el contacto: añádelo a mano en tus contactos</string>
     <string name="casa_support">Apoya el proyecto</string>

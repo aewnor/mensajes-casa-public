@@ -74,6 +74,11 @@
     <string name="casa_contact_id">Id que s\'envia a Home Assistant (per defecte, el nom)</string>
     <string name="casa_contact_prefix">Prefix de l\'ordre (opcional)</string>
     <string name="casa_contact_reply">Contestar «Enviado» per SMS després d\'enviar-lo</string>
+    <string name="casa_contact_assist">Entendre la frase amb Assist de Home Assistant (beta)</string>
+    <string name="casa_contact_assist_short">Assist</string>
+    <string name="casa_contact_agent">Agent d\'Assist (opcional, p. ex. conversation.home_assistant)</string>
+    <string name="casa_contact_reply_assist">Retornar per SMS el que contesta Home Assistant</string>
+    <string name="casa_contacts_assist_help">Amb Assist, el que escrius («encendre calefacció») ho entén i ho fa Home Assistant amb la URL i el token d\'aquí, i la resposta torna des del contacte. No dispara l\'esdeveniment d\'ordre.</string>
     <string name="casa_contact_delete">Esborrar</string>
     <string name="casa_contacts_no_permission">Sense el permís de contactes l\'ordre continua valent pel número, però el cotxe no coneixerà el contacte: afegeix-lo a mà als teus contactes</string>
     <string name="casa_support">Dona suport al projecte</string>

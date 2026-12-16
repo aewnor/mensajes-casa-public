@@ -205,6 +205,68 @@ object CasaHa {
         return ok
     }
 
+    // ---- Assist: la frase la entiende Home Assistant («encender calefacción») y contesta
+
+    /** Lo que contesta Assist: [texto] para leer en el coche; [ok] = HA lo ha hecho o ha respondido a la pregunta. */
+    class Assist(val ok: Boolean, val texto: String, val tipo: String = "", val conversacion: String = "")
+
+    /** Más margen que el resto: un agente con un modelo de lenguaje puede tardar en contestar. */
+    private val httpAssist: OkHttpClient by lazy { http.newBuilder().readTimeout(40, TimeUnit.SECONDS).build() }
+
+    /**
+     * Pasa [texto] a `/api/conversation/process` con el token de larga duración, por la URL de HA y, si no responde, por la
+     * remota. No se encola: una orden como «abre el garaje» no debe ejecutarse media hora tarde. Bloquea: fuera del hilo
+     * principal. [conversacion] es el id de la conversación anterior (para «y apágala»), o vacío.
+     */
+    fun assist(c: Context, texto: String, agente: String, conversacion: String): Assist {
+        val cfg = CasaConfig(c)
+        val token = cfg.haToken
+        if (cfg.haUrl.isEmpty() || token.isEmpty()) return Assist(false, "Falta la URL o el token de Home Assistant en la app")
+        val cuerpo = JSONObject().put("text", texto)
+        if (agente.isNotBlank()) cuerpo.put("agent_id", agente.trim())
+        if (conversacion.isNotEmpty()) cuerpo.put("conversation_id", conversacion)
+        val urls = listOfNotNull(cfg.haUrl, cfg.haRemoteUiUrl.takeIf { it.isNotEmpty() }?.trimEnd('/')).distinct()
+        var fallo = "sin URL"
+        for (u in urls) {
+            val r = try {
+                val req = Request.Builder().url("$u/api/conversation/process").header("Authorization", "Bearer $token")
+                    .post(cuerpo.toString().toRequestBody(JSON)).build()
+                httpAssist.newCall(req).execute().use { Resultado(it.code, it.body?.string().orEmpty()) }
+            } catch (e: Exception) {
+                Resultado(0, "", e.message ?: e.toString())
+            }
+            when {
+                r.error != null || r.codigo >= 500 || r.codigo == 404 -> {
+                    fallo = r.error ?: "HTTP ${r.codigo}"
+                    continue
+                }
+                r.codigo == 401 -> return Assist(false, "Home Assistant no acepta el token (401)")
+                !r.ok -> return Assist(false, "Home Assistant ha respondido con un error (HTTP ${r.codigo})")
+            }
+            return leerAssist(r.cuerpo)
+        }
+        CasaRegistro.anotar(c, "ha: assist sin respuesta ($fallo)")
+        return Assist(false, "No he podido hablar con Home Assistant ($fallo)")
+    }
+
+    /** Lee la respuesta de Assist. Separado para poder probarlo sin red. */
+    fun leerAssist(json: String): Assist = runCatching {
+        val o = JSONObject(json)
+        val r = o.getJSONObject("response")
+        val tipo = r.optString("response_type")
+        val dicho = r.optJSONObject("speech")?.optJSONObject("plain")?.optString("speech").orEmpty().trim()
+        val texto = dicho.ifEmpty { if (tipo == "error") "Home Assistant no lo ha entendido" else "Hecho" }
+        Assist(tipo != "error", texto, tipo, o.optString("conversation_id").takeIf { it != "null" }.orEmpty())
+    }.getOrElse { Assist(false, "Respuesta no válida de Home Assistant") }
+
+    /** Para HA: el último comando con lo que contestó Assist (en el sensor, sin disparar el evento de los comandos). */
+    fun comandoAssist(c: Context, id: String, contacto: String, de: String, texto: String, a: Assist) {
+        if (!CasaConfig(c).haMobileApp || !CasaConfig(c).haRegistrado) return
+        val d = JSONObject().put("id", id).put("contacto", contacto).put("de", de).put("texto", texto).put("ts", ahora())
+            .put("assist", true).put("respuesta", a.texto).put("resultado", a.tipo)
+        estado(c, "ultimo_comando", "sensor", texto.take(255), d, encolar = false)
+    }
+
     fun prueba(c: Context, origen: String): Boolean =
         evento(c, "mensajes_casa_test", JSONObject().put("ts", ahora()).put("origen", origen))
 

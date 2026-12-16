@@ -110,7 +110,7 @@ object CasaVigilante {
         var chat = cfg.chatDe(de)
         chat?.let { NotificationBridgeService.charlando(it) }
         // sin esto no se sabía si la respuesta del coche había llegado a la app (solo el destino, nunca el texto)
-        if (chat == null && CasaConfig.esFicticio(de)) {
+        if (chat == null && CasaConfig.esFicticio(de) && cfg.contactoDe(de) == null) {
             CasaRegistro.anotar(c, "respuesta del coche a un número de la app que no es de ningún chat: no se envió")
         }
         if (chat != null && chat.startsWith("@")) {
@@ -141,6 +141,10 @@ object CasaVigilante {
         // 2) contacto de comando: va a HA con su id, sin tocar la pregunta pendiente
         cfg.contactoDe(de)?.let { k ->
             val t = (k.prefijo + " " + texto).trim()
+            if (k.assist) {
+                ensureBackgroundThread { aAssist(c, cfg, k, de, t) }
+                return
+            }
             ensureBackgroundThread {
                 val r = enviarComando(c, k, de, t)
                 cfg.ultimoAviso("comando «$t» para ${k.nombre} (id ${k.id}): $r")
@@ -211,6 +215,27 @@ object CasaVigilante {
                 if (CasaHa.comando(c, k.id, k.nombre, de, texto)) "enviado a Home Assistant" else "no ha salido: queda en cola"
             else -> "sin registro en Home Assistant: no se envió"
         }
+    }
+
+    /** Una conversación de Assist sigue viva este tiempo: «enciende la luz del salón» y luego «y apágala». */
+    private const val CONVERSACION_MS = 5 * 60_000L
+
+    /**
+     * Contacto con Assist: la frase va a Home Assistant, que la entiende y la ejecuta, y su respuesta («He encendido la
+     * calefacción») vuelve como SMS del contacto, que el coche lee. Si no hay respuesta de HA, también se avisa por SMS.
+     */
+    private fun aAssist(c: Context, cfg: CasaConfig, k: CasaConfig.Contacto, de: String, t: String) {
+        val p = prefs(c)
+        val clave = "assist_" + CasaConfig.digitos(k.numero)
+        val previa = p.getString(clave, "").orEmpty().takeIf {
+            System.currentTimeMillis() - p.getLong(clave + "_hora", 0) < CONVERSACION_MS
+        }.orEmpty()
+        val a = CasaHa.assist(c, t, k.agente, previa)
+        if (a.conversacion.isNotEmpty()) p.edit().putString(clave, a.conversacion).putLong(clave + "_hora", System.currentTimeMillis()).apply()
+        // en el registro, solo el resultado: la frase y lo que contesta HA pueden ser privados
+        cfg.ultimoAviso("assist para ${k.nombre}: " + if (a.ok) "hecho (${a.tipo.ifEmpty { "sin tipo" }})" else "no se hizo")
+        CasaHa.comandoAssist(c, k.id, k.nombre, de, t, a)
+        if (k.respuesta || !a.ok) CasaSms.insertar(c, k.numero, a.texto)
     }
 
     /** Al dejar una pregunta: fija desde qué fila se mira. */
