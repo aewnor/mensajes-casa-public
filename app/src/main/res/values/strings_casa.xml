@@ -74,6 +74,11 @@
     <string name="casa_contact_id">Id sent to Home Assistant (default: the name)</string>
     <string name="casa_contact_prefix">Command prefix (optional)</string>
     <string name="casa_contact_reply">Answer "Enviado" by SMS after sending</string>
+    <string name="casa_contact_assist">Understand the sentence with Home Assistant Assist (beta)</string>
+    <string name="casa_contact_assist_short">Assist</string>
+    <string name="casa_contact_agent">Assist agent (optional, e.g. conversation.home_assistant)</string>
+    <string name="casa_contact_reply_assist">Send Home Assistant\'s answer back by SMS</string>
+    <string name="casa_contacts_assist_help">With Assist, what you write ("turn on the heating") is understood and carried out by Home Assistant with the URL and token set here, and its answer comes back from the contact. It does not fire the command event.</string>
     <string name="casa_contact_delete">Delete</string>
     <string name="casa_contacts_no_permission">Without the contacts permission the command still works by number, but the car will not know the contact: add it by hand in your contacts</string>
     <string name="casa_support">Support the project</string>

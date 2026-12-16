@@ -202,14 +202,25 @@ class CasaConfig(context: Context) {
 
     // ---- contactos de comando (ver CasaContactos)
 
-    data class Contacto(val nombre: String, val numero: String, val id: String, val respuesta: Boolean, val prefijo: String)
+    /**
+     * [assist]: lo que se le escribe no va como evento sino a Assist de Home Assistant, que entiende la frase y la ejecuta; con
+     * [respuesta], lo que contesta Assist vuelve como SMS del contacto. [agente]: el agente de conversación de HA (vacío = el de
+     * por defecto).
+     */
+    data class Contacto(
+        val nombre: String, val numero: String, val id: String, val respuesta: Boolean, val prefijo: String,
+        val assist: Boolean = false, val agente: String = ""
+    )
 
     @Synchronized
     fun contactos(): List<Contacto> {
         val a = runCatching { org.json.JSONArray(p.getString("contactos", "[]")) }.getOrDefault(org.json.JSONArray())
         return (0 until a.length()).map {
             val o = a.getJSONObject(it)
-            Contacto(o.optString("nombre"), o.optString("numero"), o.optString("id"), o.optBoolean("respuesta"), o.optString("prefijo"))
+            Contacto(
+                o.optString("nombre"), o.optString("numero"), o.optString("id"), o.optBoolean("respuesta"), o.optString("prefijo"),
+                o.optBoolean("assist"), o.optString("agente")
+            )
         }
     }
 
@@ -217,7 +228,8 @@ class CasaConfig(context: Context) {
     fun contactos(l: List<Contacto>) {
         val a = org.json.JSONArray()
         l.forEach {
-            a.put(JSONObject().put("nombre", it.nombre).put("numero", it.numero).put("id", it.id).put("respuesta", it.respuesta).put("prefijo", it.prefijo))
+            a.put(JSONObject().put("nombre", it.nombre).put("numero", it.numero).put("id", it.id).put("respuesta", it.respuesta).put("prefijo", it.prefijo)
+                    .put("assist", it.assist).put("agente", it.agente))
         }
         p.edit().putString("contactos", a.toString()).apply()
     }
