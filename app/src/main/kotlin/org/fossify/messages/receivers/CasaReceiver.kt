@@ -27,11 +27,24 @@ class CasaReceiver : BroadcastReceiver() {
         val cfg = CasaConfig(context)
         // la Companion puede entregar números o booleanos en vez de texto: se lee todo como texto
         fun extra(k: String): String? = intent.extras?.get(k)?.toString()
-        if (extra("clave").orEmpty() != cfg.clave) {
+        // comparación en tiempo constante y freno tras varios fallos: el receptor está exportado (lo usa la Companion de HA)
+        val ahora = android.os.SystemClock.elapsedRealtime()
+        if (ahora < bloqueadoHasta) {
+            setResult(4, "clave incorrecta", null)
+            return
+        }
+        val dada = extra("clave").orEmpty().toByteArray()
+        val buena = cfg.clave.toByteArray()
+        if (buena.isEmpty() || !java.security.MessageDigest.isEqual(dada, buena)) {
+            if (++fallos >= MAX_FALLOS) {
+                fallos = 0
+                bloqueadoHasta = ahora + BLOQUEO_MS
+            }
             cfg.ultimoAviso("broadcast: clave incorrecta")
             setResult(4, "clave incorrecta", null)
             return
         }
+        fallos = 0
         val body = (extra("texto_url")?.let { decodificar(it) } ?: extra("texto")).orEmpty().trim()
         if (body.isEmpty()) {
             cfg.ultimoAviso("broadcast: configuración recibida")
@@ -59,5 +72,9 @@ class CasaReceiver : BroadcastReceiver() {
 
     private companion object {
         const val OK = CasaSms.OK
+        const val MAX_FALLOS = 5
+        const val BLOQUEO_MS = 30_000L
+        @Volatile var fallos = 0
+        @Volatile var bloqueadoHasta = 0L
     }
 }

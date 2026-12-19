@@ -70,7 +70,7 @@ object CasaBluetooth {
                     org.fossify.commons.helpers.ensureBackgroundThread { CasaHa.actualizarCoche(ctx) }
                 }
             }
-        }, filtro, Context.RECEIVER_EXPORTED)
+        }, filtro, Context.RECEIVER_NOT_EXPORTED) // avisos del sistema: llegan igual y ninguna otra app puede imitarlos
         leerPerfiles(app)
     }
 
