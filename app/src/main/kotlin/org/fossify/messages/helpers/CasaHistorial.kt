@@ -20,8 +20,8 @@ object CasaHistorial {
     @Synchronized
     fun todas(c: Context): List<Entrada> {
         val a = runCatching { JSONArray(fichero(c).readText()) }.getOrDefault(JSONArray())
-        return (0 until a.length()).map {
-            val o = a.getJSONObject(it)
+        return (0 until a.length()).mapNotNull {
+            val o = a.optJSONObject(it) ?: return@mapNotNull null
             Entrada(o.optLong("t"), o.optString("clave").ifEmpty { "com.whatsapp|" + o.optString("chat") }, o.optString("app").ifEmpty { "WhatsApp" }, o.optString("chat"), o.optString("quien"), o.optString("texto"), o.optBoolean("grupo"), o.optBoolean("sms"))
         }
     }
@@ -34,7 +34,7 @@ object CasaHistorial {
             a.put(JSONObject().put("t", it.t).put("clave", it.clave).put("app", it.app).put("chat", it.chat).put("quien", it.quien).put("texto", it.texto)
                 .put("grupo", it.grupo).put("sms", it.enviado))
         }
-        runCatching { fichero(c).writeText(a.toString()) }
+        runCatching { fichero(c).cambiarPor(c, a.toString()) }
     }
 
     @Synchronized

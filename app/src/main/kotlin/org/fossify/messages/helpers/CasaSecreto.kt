@@ -9,7 +9,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Cifra textos cortos (la contraseña MQTT) con una clave del Android Keystore: no sale del dispositivo. */
+/** Cifra textos cortos (el token y los secretos de Home Assistant) con una clave del Android Keystore: no sale del dispositivo. */
 object CasaSecreto {
     private const val ALIAS = "casa_secreto"
 

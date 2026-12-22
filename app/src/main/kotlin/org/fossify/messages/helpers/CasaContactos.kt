@@ -96,7 +96,7 @@ object CasaContactos {
     /** Crea todos los que falten en el sistema (al conceder el permiso por primera vez). */
     fun sincronizar(c: Context) {
         if (!tienePermiso(c)) return
-        CasaConfig(c).contactos().forEach { borrarDelSistema(c, it); crearEnSistema(c, it) }
+        CasaConfig(c).contactos().filterNot { existe(c, it.numero) }.forEach { crearEnSistema(c, it) }
     }
 
     private fun crearEnSistema(c: Context, k: CasaConfig.Contacto) {

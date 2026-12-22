@@ -31,6 +31,7 @@ object CasaSms {
             )
             OK
         } catch (e: Exception) {
+            CasaRegistro.anotar(c, "sms: no se pudo guardar (${e.javaClass.simpleName})")
             ERROR
         }
     }

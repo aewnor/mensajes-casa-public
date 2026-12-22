@@ -37,6 +37,7 @@ object CasaVosk {
     private const val TROZO = 8000
 
     private val handler = Handler(Looper.getMainLooper())
+    private val descarga = Any()
 
     /** Progreso de la descarga en curso (0–100) o null si no se está descargando. */
     @Volatile
@@ -60,11 +61,13 @@ object CasaVosk {
     fun listo(c: Context, idioma: String) = File(carpeta(c, idioma), LISTO).exists()
 
     /** Descarga y descomprime el modelo de [idioma] (en segundo plano; no hace nada si ya hay una descarga). */
-    @Synchronized
     fun descargar(c: Context, idioma: String) {
-        if (progreso != null || listo(c, idioma)) return
         val app = c.applicationContext
-        progreso = 0
+        // con cerrojo propio: con el de transcribir, la pantalla se quedaba parada hasta acabar el audio en curso
+        synchronized(descarga) {
+            if (progreso != null || listo(c, idioma)) return
+            progreso = 0
+        }
         avisar()
         Thread {
             val ok = try {

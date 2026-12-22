@@ -14,6 +14,9 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
+import androidx.core.content.IntentCompat
+import org.fossify.messages.services.CasaHaService
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -25,8 +28,10 @@ object CasaBluetooth {
     data class Dispositivo(val mac: String, val nombre: String)
 
     private val conectados = ConcurrentHashMap.newKeySet<String>()
-    @Volatile
     private var vigilando = false
+
+    /** ¿Hay algún coche elegido conectado? Lo último que se avisó. */
+    private var enCoche = false
 
     fun tienePermiso(c: Context): Boolean =
         android.os.Build.VERSION.SDK_INT < 31 ||
@@ -49,32 +54,58 @@ object CasaBluetooth {
     @Synchronized
     fun vigilar(c: Context) {
         if (vigilando) return
-        vigilando = true
         val app = c.applicationContext
         val filtro = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }
-        app.registerReceiver(object : BroadcastReceiver() {
+        val receptor = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, i: Intent) {
-                val d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
-                val mac = d.address.uppercase()
-                val cfg = CasaConfig(ctx)
-                val elegidos = cfg.bluetoothDispositivos().map { it.mac }
-                val antes = elegidos.any { it in conectados }
-                if (i.action == BluetoothDevice.ACTION_ACL_CONNECTED) conectados.add(mac) else conectados.remove(mac)
-                val ahora = elegidos.any { it in conectados }
-                if (!antes && ahora) CasaCoche.conectado(ctx, cfg.bluetoothDispositivos().first { it.mac == mac }.nombre)
-                if (antes && !ahora) CasaCoche.desconectado(ctx)
-                if (cfg.haMobileApp && cfg.haRegistrado && cfg.bluetoothDispositivos().any { it.mac == mac }) {
-                    org.fossify.commons.helpers.ensureBackgroundThread { CasaHa.actualizarCoche(ctx) }
+                if (i.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                    if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) != BluetoothAdapter.STATE_OFF) return
+                    conectados.clear() // Bluetooth apagado: no queda nada conectado
+                } else {
+                    val d = IntentCompat.getParcelableExtra(i, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+                    val mac = d.address.uppercase()
+                    if (i.action == BluetoothDevice.ACTION_ACL_CONNECTED) conectados.add(mac) else conectados.remove(mac)
                 }
+                revisarCoche(app, yaEstaba = false)
             }
-        }, filtro, Context.RECEIVER_NOT_EXPORTED) // avisos del sistema: llegan igual y ninguna otra app puede imitarlos
+        }
+        // exportado: estos avisos los manda el proceso de Bluetooth, que no es el del sistema, y a un receptor sin exportar no
+        // le llegan. Solo puede mandarlos Android (son avisos protegidos), así que ninguna otra app puede imitarlos
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            app.registerReceiver(receptor, filtro, Context.RECEIVER_EXPORTED)
+        } else {
+            app.registerReceiver(receptor, filtro)
+        }
+        vigilando = true
         leerPerfiles(app)
     }
 
-    /** Estado inicial: los dispositivos que ya estaban conectados cuando arrancó la app. */
+    /** Tras dar el permiso o cambiar los dispositivos elegidos: vuelve a mirar qué hay conectado. */
+    fun releer(c: Context) {
+        revisarCoche(c.applicationContext, yaEstaba = true)
+        leerPerfiles(c.applicationContext)
+    }
+
+    /**
+     * Avisa si ha cambiado que haya un coche elegido conectado. [yaEstaba]: lo estaba antes de mirarlo (la app acaba de
+     * arrancar), así que no es un viaje nuevo y se respeta lo que se hubiera silenciado.
+     */
+    @Synchronized
+    private fun revisarCoche(c: Context, yaEstaba: Boolean) {
+        val cfg = CasaConfig(c)
+        val coche = cfg.bluetoothDispositivos().firstOrNull { it.mac in conectados }
+        if ((coche != null) == enCoche) return
+        enCoche = coche != null
+        if (coche == null) CasaCoche.desconectado(c) else CasaCoche.conectado(c, coche.nombre, yaEstaba)
+        if (coche != null) CasaHaService.asegurar(c)
+        if (cfg.haMobileApp && cfg.haRegistrado) CasaHilos.ha.lanzar(c) { CasaHa.actualizarCoche(c) }
+    }
+
+    /** Los dispositivos que ya estaban conectados cuando arrancó la app. */
     @SuppressLint("MissingPermission")
     private fun leerPerfiles(c: Context) {
         if (!tienePermiso(c)) return
@@ -85,6 +116,7 @@ object CasaBluetooth {
                     override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                         runCatching { proxy.connectedDevices.forEach { conectados.add(it.address.uppercase()) } }
                         ad.closeProfileProxy(profile, proxy)
+                        revisarCoche(c, yaEstaba = true)
                     }
 
                     override fun onServiceDisconnected(profile: Int) {}

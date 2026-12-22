@@ -1,16 +1,19 @@
 package org.fossify.messages.helpers
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.Locale
 
 /**
  * Ajustes de la parte «casa» (WhatsApp como SMS y mensajes desde Home Assistant). Aparte de los de Fossify para no mezclarlos.
+ *
+ * `CasaConfig(contexto)` da siempre la misma: los `@Synchronized` son de cada objeto, y con uno nuevo en cada sitio dos avisos
+ * a la vez podían leer la misma lista de chats y perder uno, o darles el mismo número.
  */
-class CasaConfig(context: Context) {
-    private val ctx = context.applicationContext
-    private val p = ctx.getSharedPreferences("casa_ajustes", Context.MODE_PRIVATE)
+class CasaConfig private constructor(private val ctx: Context, private val p: SharedPreferences) {
 
     /** Interruptor general: pasar a SMS las notificaciones de las apps y chats activados. */
     var puente: Boolean
@@ -164,7 +167,7 @@ class CasaConfig(context: Context) {
     @Synchronized
     fun bluetoothDispositivos(): List<CasaBluetooth.Dispositivo> {
         val a = runCatching { org.json.JSONArray(p.getString("bluetooth_lista", "[]")) }.getOrDefault(org.json.JSONArray())
-        return (0 until a.length()).map { CasaBluetooth.Dispositivo(a.getJSONObject(it).optString("mac"), a.getJSONObject(it).optString("nombre")) }
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { CasaBluetooth.Dispositivo(it.optString("mac"), it.optString("nombre")) }
     }
 
     @Synchronized
@@ -215,8 +218,8 @@ class CasaConfig(context: Context) {
     @Synchronized
     fun contactos(): List<Contacto> {
         val a = runCatching { org.json.JSONArray(p.getString("contactos", "[]")) }.getOrDefault(org.json.JSONArray())
-        return (0 until a.length()).map {
-            val o = a.getJSONObject(it)
+        return (0 until a.length()).mapNotNull {
+            val o = a.optJSONObject(it) ?: return@mapNotNull null
             Contacto(
                 o.optString("nombre"), o.optString("numero"), o.optString("id"), o.optBoolean("respuesta"), o.optString("prefijo"),
                 o.optBoolean("assist"), o.optString("agente")
@@ -423,6 +426,15 @@ class CasaConfig(context: Context) {
     }
 
     companion object {
+        @SuppressLint("StaticFieldLeak") // es el contexto de la aplicación
+        @Volatile
+        private var unica: CasaConfig? = null
+
+        operator fun invoke(c: Context): CasaConfig = unica ?: synchronized(this) {
+            unica ?: c.applicationContext.let { CasaConfig(it, it.getSharedPreferences("casa_ajustes", Context.MODE_PRIVATE)) }
+                .also { unica = it }
+        }
+
         /** Números 100…899 para chats y apps; 001…099 quedan para los contactos de comando. */
         const val MAX_NUMEROS = 800
 
@@ -434,10 +446,10 @@ class CasaConfig(context: Context) {
         private val INVISIBLES = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]")
         private val CONTADOR = Regex("\\s*[(\\[]\\s*\\d+\\s+[^)\\]]*[)\\]]\\s*$")
 
-        /** El nombre de un chat sin marcas de dirección invisibles, sin «(3 mensajes)» al final y con espacios normales. */
         /** Sin las marcas de dirección invisibles que mete WhatsApp. */
         fun sinInvisibles(s: String): String = s.replace(INVISIBLES, "")
 
+        /** El nombre de un chat sin marcas de dirección invisibles, sin «(3 mensajes)» al final y con espacios normales. */
         fun nombreLimpio(s: String): String =
             java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).replace(INVISIBLES, "").replace(CONTADOR, "")
                 .replace(Regex("\\s+"), " ").trim()

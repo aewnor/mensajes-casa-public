@@ -13,7 +13,7 @@ inbox and sends the answers where they belong.
 
 | Feature | How |
 |---|---|
-| **Notifications as SMS** | A notification listener turns notifications of the apps you choose (WhatsApp, Telegram, Signal… or any app) into SMS from a fictional number per conversation (`+34900000100…899`). Every app has one number of its own, shared by all its conversations. |
+| **Notifications as SMS** | A notification listener turns notifications of the apps you choose (WhatsApp, Telegram, Signal… or any app) into SMS from a fictional number per app (`+34900000100…899`), shared by all its conversations. |
 | **Replies from the car** | What the car writes to a chat number is sent back through the notification's own *Reply* action. |
 | **Home Assistant as a Mobile App** | The app registers in Home Assistant like the official Companion app: `notify.mobile_app_<device>` delivers notices to the car, replies/commands come back as events and sensors. Works through Nabu Casa, no broker, no open ports. |
 | **Command contacts** | A contact such as `home1` (`+34900000001`) is created in the phone book; whatever the car writes to it reaches Home Assistant as a command with its id. |

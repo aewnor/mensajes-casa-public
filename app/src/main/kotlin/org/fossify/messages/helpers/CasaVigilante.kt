@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Telephony
-import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.messages.services.NotificationBridgeService
 
 /**
@@ -22,10 +21,12 @@ object CasaVigilante {
     private const val PREFS = "casa"
     private const val VALIDEZ_MS = 30 * 60_000L
     private const val ENVIADO_HA = "enviado a Home Assistant"
+    private const val SIN_REGISTRO = "sin registro en Home Assistant: no se envió"
     private val SALIENTES = setOf(
         Telephony.Sms.MESSAGE_TYPE_SENT, Telephony.Sms.MESSAGE_TYPE_OUTBOX, Telephony.Sms.MESSAGE_TYPE_FAILED, Telephony.Sms.MESSAGE_TYPE_QUEUED
     )
     private var hilo: HandlerThread? = null
+    @Volatile
     private var observador: ContentObserver? = null
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -33,58 +34,81 @@ object CasaVigilante {
     /** Guarda la pregunta que espera respuesta y quién la hizo: solo vale lo que se le responda a ese remitente. */
     fun guardarPregunta(c: Context, id: String, de: String) {
         prefs(c).edit().putString("id", id).putString("de", de).putLong("hora", System.currentTimeMillis()).apply()
-        ensureBackgroundThread { CasaHa.preguntaPendiente(c, id) }
+        CasaHilos.ha.lanzar(c) { CasaHa.preguntaPendiente(c, id) }
     }
 
     @Synchronized
     fun iniciar(c: Context) {
         if (observador != null) return
         val app = c.applicationContext
-        val h = HandlerThread("casa-vigilante").also { it.start() }
+        val h = hilo ?: HandlerThread("casa-vigilante").also { it.start() }
         hilo = h
-        observador = object : ContentObserver(Handler(h.looper)) {
+        val manejador = Handler(h.looper)
+        val o = object : ContentObserver(manejador) {
             override fun onChange(selfChange: Boolean, uri: Uri?) {
                 revisar(app)
             }
         }
-        try {
-            app.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observador!!)
-        } catch (_: Exception) {
+        // si falla (sin permiso todavía), se vuelve a intentar con el siguiente SMS
+        runCatching { app.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, o) }.onSuccess {
+            observador = o
+            // lo que se dictó con la app parada, y el punto de partida la primera vez
+            manejador.post { revisar(app) }
         }
     }
 
-    private fun ultimaFila(c: Context): Long =
+    /** La última fila de la bandeja (0 si está vacía), o null si no se puede leer. */
+    private fun ultimaFila(c: Context): Long? =
         runCatching {
             c.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID), null, null, "_id DESC LIMIT 1")
                 ?.use { if (it.moveToFirst()) it.getLong(0) else 0L }
-        }.getOrNull() ?: 0L
+        }.getOrNull()
 
+    /** Reparte lo nuevo que haya en la bandeja. Los envíos van en [CasaHilos]: aquí no se espera a la red. */
+    fun revisar(c: Context) {
+        nuevos(c).forEach { (id, de, texto) ->
+            runCatching { saliente(c, id, de, texto) }
+                .onFailure { CasaRegistro.anotar(c, "respuesta del coche: error interno (${it.javaClass.simpleName})") }
+        }
+        marcarEnviados(c)
+    }
+
+    /** Lo escrito desde la última vez (fila, número y texto); cada fila sale una sola vez. */
     @Synchronized
-    private fun revisar(c: Context) {
+    private fun nuevos(c: Context): List<Triple<Long, String, String>> {
         val p = prefs(c)
-        // punto de partida: lo guardado, o la última fila actual la primera vez
-        val desde = p.getLong("desde", -1).let { if (it < 0) ultimaFila(c) else it }
+        val ultima = ultimaFila(c) ?: return emptyList()
+        // punto de partida: lo guardado, o la última fila la primera vez. También si se ha borrado lo último: Android puede
+        // volver a dar ese número de fila, y lo siguiente que se dictara no se vería
+        val desde = p.getLong("desde", -1).let { if (it !in 0..ultima) ultima else it }
+        val viejos = System.currentTimeMillis() - VALIDEZ_MS
         val salientes = ArrayList<Triple<Long, String, String>>()
+        var caducados = 0
         var max = desde
         runCatching {
             c.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.TYPE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.TYPE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
                 "_id > ?", arrayOf(desde.toString()), "_id ASC"
             )?.use {
                 while (it.moveToNext()) {
                     max = maxOf(max, it.getLong(0))
                     val texto = it.getString(3)?.trim().orEmpty()
                     // los borradores no son mensajes: escribir a medias en un chat no debe mandar nada
-                    if (it.getInt(1) in SALIENTES && texto.isNotEmpty()) {
-                        salientes.add(Triple(it.getLong(0), it.getString(2).orEmpty(), texto))
+                    if (it.getInt(1) !in SALIENTES || texto.isEmpty()) continue
+                    val de = it.getString(2).orEmpty()
+                    // de hace rato (la app estaba parada) o de una copia restaurada: ya no toca mandarlo
+                    if (it.getLong(4) in 1 until viejos) {
+                        if (CasaConfig.esFicticio(de)) caducados++
+                    } else {
+                        salientes.add(Triple(it.getLong(0), de, texto))
                     }
                 }
             }
         }
-        p.edit().putLong("desde", max).apply()
-        salientes.forEach { saliente(c, it.first, it.second, it.third) }
-        marcarEnviados(c)
+        if (max != p.getLong("desde", -1)) p.edit().putLong("desde", max).apply()
+        if (caducados > 0) CasaRegistro.anotar(c, "respuesta del coche: $caducados de hace más de 30 min, no se envían")
+        return salientes
     }
 
     /**
@@ -99,7 +123,7 @@ object CasaVigilante {
                 Telephony.Sms.CONTENT_URI, v,
                 // termina en 900000 + tres cifras: «%900000%» también cogía móviles reales como 690 000 012
                 "${Telephony.Sms.ADDRESS} LIKE ? AND ${Telephony.Sms.TYPE} IN (?, ?, ?)",
-                arrayOf("%900000___",Telephony.Sms.MESSAGE_TYPE_FAILED.toString(), Telephony.Sms.MESSAGE_TYPE_OUTBOX.toString(),
+                arrayOf("%900000___", Telephony.Sms.MESSAGE_TYPE_FAILED.toString(), Telephony.Sms.MESSAGE_TYPE_OUTBOX.toString(),
                     Telephony.Sms.MESSAGE_TYPE_QUEUED.toString())
             )
         }
@@ -131,9 +155,9 @@ object CasaVigilante {
         if (chat != null) {
             val destino = chat
             // para enseñarla luego dentro de su chat
-            ensureBackgroundThread { CasaChats.anotarSaliente(c, id, destino) }
+            CasaChats.anotarSaliente(c, id, destino)
             val t = texto.replaceFirstChar { it.uppercase() }
-            ensureBackgroundThread {
+            CasaHilos.chats.lanzar(c) {
                 val r = NotificationBridgeService.responder(c, destino, t)
                 val nombre = destino.substringAfter('|')
                 cfg.ultimoAviso("respuesta a «$nombre»: $r")
@@ -145,12 +169,13 @@ object CasaVigilante {
         cfg.contactoDe(de)?.let { k ->
             val t = (k.prefijo + " " + texto).trim()
             if (k.assist) {
-                ensureBackgroundThread { aAssist(c, cfg, k, de, t) }
+                CasaHilos.assist.lanzar(c) { aAssist(c, cfg, k, de, t) }
                 return
             }
-            ensureBackgroundThread {
+            CasaHilos.ha.lanzar(c) {
                 val r = enviarComando(c, k, de, t)
-                cfg.ultimoAviso("comando «$t» para ${k.nombre} (id ${k.id}): $r")
+                // sin el texto dictado: puede ser privado, y ya se ve en la conversación
+                cfg.ultimoAviso("comando para ${k.nombre} (id ${k.id}): $r")
                 // «Enviado» solo si lo está; si ha fallado se dice siempre, como con Assist
                 if (r == ENVIADO_HA) {
                     if (k.respuesta) CasaSms.insertar(c, k.numero, "Enviado")
@@ -163,9 +188,13 @@ object CasaVigilante {
         val id = p.getString("id", "").orEmpty()
         if (id.isEmpty() || System.currentTimeMillis() - p.getLong("hora", 0) > VALIDEZ_MS) return
         // un SMS normal a otra persona no es la respuesta (antes cualquier SMS enviado en esos 30 min se iba a HA)
-        if (!mismoRemitente(p.getString("de", "").orEmpty(), de)) return
+        val pregunta = p.getString("de", "").orEmpty()
+        if (!mismoRemitente(pregunta, de)) return
         p.edit().putString("id", "").apply() // una respuesta por pregunta
-        enviarRespuesta(c, id, de, texto)
+        CasaHilos.ha.lanzar(c) {
+            val r = enviarRespuesta(c, id, de, texto)
+            if (r != ENVIADO_HA) CasaSms.insertar(c, pregunta.ifEmpty { cfg.remitente }, r.replaceFirstChar { it.uppercase() })
+        }
     }
 
     /** La respuesta no ha salido: se dice con un SMS del mismo número, porque en el coche no se ve el registro. */
@@ -182,7 +211,7 @@ object CasaVigilante {
     private fun aApp(c: Context, cfg: CasaConfig, de: String, paquete: String, t: String) {
         val nombre = NotificationBridgeService.etiquetaDe(c, paquete)
         val porAviso = {
-            ensureBackgroundThread {
+            CasaHilos.chats.lanzar(c) {
                 val r = NotificationBridgeService.responder(c, "@$paquete", t)
                 cfg.ultimoAviso("a $nombre (por su aviso): $r")
                 if (!r.startsWith("enviado")) avisarFallo(c, de, "@$paquete", nombre)
@@ -196,7 +225,7 @@ object CasaVigilante {
         val opciones = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
         c.sendOrderedBroadcast(i, null, opciones, object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, r: Intent) {
-                if (resultCode == 1) cfg.ultimoAviso("a $nombre: «$t»") else porAviso()
+                if (resultCode == 1) cfg.ultimoAviso("a $nombre: entregado") else porAviso()
             }
         }, null, 0, null, null)
     }
@@ -214,23 +243,22 @@ object CasaVigilante {
     /** La respuesta a una pregunta va a HA como «Mobile App» (evento + sensor) o, en modo heredado, al webhook https. */
     fun enviarRespuesta(c: Context, id: String, de: String, texto: String): String {
         val cfg = CasaConfig(c)
-        val resultado = when {
-            cfg.haMobileApp && cfg.haRegistrado ->
-                if (CasaHa.respuesta(c, id, de, texto)) "enviada a Home Assistant" else "no ha salido: queda en cola"
-            else -> "sin registro en Home Assistant: no se envió"
-        }
-        cfg.ultimoAviso("respuesta «$texto» (id $id): $resultado")
+        val resultado = if (cfg.haMobileApp && cfg.haRegistrado) enPalabras(CasaHa.respuesta(c, id, de, texto)) else SIN_REGISTRO
+        cfg.ultimoAviso("respuesta (id $id): $resultado")
         return resultado
+    }
+
+    /** En qué quedó el envío, como lo lee el coche. */
+    private fun enPalabras(r: CasaHa.Envio): String = when (r) {
+        CasaHa.Envio.ENVIADO -> ENVIADO_HA
+        CasaHa.Envio.EN_COLA -> "sin conexión con Home Assistant: queda en cola"
+        CasaHa.Envio.RECHAZADO -> "Home Assistant no lo ha aceptado: no se envió"
     }
 
     /** Un comando dictado a un contacto de comando. */
     fun enviarComando(c: Context, k: CasaConfig.Contacto, de: String, texto: String): String {
         val cfg = CasaConfig(c)
-        return when {
-            cfg.haMobileApp && cfg.haRegistrado ->
-                if (CasaHa.comando(c, k.id, k.nombre, de, texto)) ENVIADO_HA else "no ha salido: queda en cola"
-            else -> "sin registro en Home Assistant: no se envió"
-        }
+        return if (cfg.haMobileApp && cfg.haRegistrado) enPalabras(CasaHa.comando(c, k.id, k.nombre, de, texto)) else SIN_REGISTRO
     }
 
     /** Una conversación de Assist sigue viva este tiempo: «enciende la luz del salón» y luego «y apágala». */
@@ -252,10 +280,5 @@ object CasaVigilante {
         cfg.ultimoAviso("assist para ${k.nombre}: " + if (a.ok) "hecho (${a.tipo.ifEmpty { "sin tipo" }})" else "no se hizo")
         CasaHa.comandoAssist(c, k.id, k.nombre, de, t, a)
         if (k.respuesta || !a.ok) CasaSms.insertar(c, k.numero, a.texto)
-    }
-
-    /** Al dejar una pregunta: fija desde qué fila se mira. */
-    fun marcarInicio(c: Context) {
-        prefs(c).edit().putLong("desde", ultimaFila(c)).apply()
     }
 }

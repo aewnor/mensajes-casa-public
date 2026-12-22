@@ -130,6 +130,12 @@ android {
 
     namespace = "org.fossify.messages"
 
+    // las pruebas, sobre la misma variante que se publica (así no hay que compilar también la de depuración)
+    testBuildType = "release"
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     lint {
         checkReleaseBuilds = false
         abortOnError = true
@@ -171,6 +177,8 @@ dependencies {
     // audios a texto con la pantalla apagada: reconocedor Vosk sin conexión (el modelo de idioma se baja al activarlo)
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // el del android.jar de las pruebas es un esqueleto vacío
     ksp(libs.androidx.room.compiler)
     detektPlugins(libs.compose.detekt)
 }

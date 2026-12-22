@@ -33,7 +33,7 @@ jobs:
               -storepass desechable -keypass desechable -dname "CN=Mensajes casa"
           fi
           printf 'keyAlias=%s\nkeyPassword=%s\nstoreFile=%s\nstorePassword=%s\n' "$KEY_ALIAS" "$KEY_PASSWORD" "$RUNNER_TEMP/casa.keystore" "$STORE_PASSWORD" > keystore.properties
-      - run: ./gradlew :app:assembleFossRelease --no-daemon --stacktrace
+      - run: ./gradlew :app:testFossReleaseUnitTest :app:assembleFossRelease --no-daemon --stacktrace
       - name: Publicar en la release ci-${{ github.run_id }}
         env:
           GH_TOKEN: ${{ github.token }}

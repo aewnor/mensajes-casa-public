@@ -1,7 +1,6 @@
 package org.fossify.messages.activities
 
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -56,9 +55,8 @@ class CasaAppsActivity : SimpleActivity() {
         })
         ensureBackgroundThread {
             val pm = packageManager
-            val launcher = pm.queryIntentActivities(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.ResolveInfoFlags.of(0)
-            ).map { it.activityInfo.packageName }
+            val launcher = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.activityInfo.packageName }
             val todas = (launcher + cfg.appsVistas()).toSet().filter { it != packageName }
                 .map { App(it, NotificationBridgeService.etiquetaDe(this, it)) }
             runOnUiThread {
@@ -81,7 +79,8 @@ class CasaAppsActivity : SimpleActivity() {
         val vistas = cfg.appsVistas().toSet()
         // una vez por pintado, no una por fila (cada lectura parsea el JSON de los chats)
         chatsPorApp = cfg.chats().filter { !it.startsWith("@") }.groupingBy { it.substringBefore('|') }.eachCount()
-        val orden = compareByDescending<App> { cfg.appActiva(it.paquete) }.thenBy { it.nombre.lowercase() }
+        val activas = apps.map { it.paquete }.filter { cfg.appActiva(it) }.toSet()
+        val orden = compareByDescending<App> { it.paquete in activas }.thenBy { it.nombre.lowercase() }
         val filtradas = apps.filter { q.isEmpty() || it.nombre.contains(q, ignoreCase = true) || it.paquete.contains(q, ignoreCase = true) }
         val filas = ArrayList<Fila>()
         val con = filtradas.filter { it.paquete in vistas }.sortedWith(orden)

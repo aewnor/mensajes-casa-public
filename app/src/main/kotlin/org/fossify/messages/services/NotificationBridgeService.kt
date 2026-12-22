@@ -5,11 +5,12 @@ import android.app.Person
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.os.BundleCompat
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.messages.R
 import org.fossify.messages.helpers.CasaActualizacion
@@ -117,7 +118,10 @@ class NotificationBridgeService : NotificationListenerService() {
             val b = p as? Bundle ?: continue
             val texto = b.getCharSequence("text")?.toString() ?: continue
             val t = b.getLong("time")
-            val quien = (b.getCharSequence("sender") ?: b.getParcelable("sender_person", Person::class.java)?.name)?.toString()
+            val persona = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                BundleCompat.getParcelable(b, "sender_person", Person::class.java)?.name
+            } else null
+            val quien = (b.getCharSequence("sender") ?: persona)?.toString()
             // sin remitente (o el propio usuario) = lo que ha escrito él
             if (quien == null || quien == yo) continue
             if (vistos.putIfAbsent("$clave|$t|$texto", System.currentTimeMillis()) != null) continue
@@ -308,7 +312,7 @@ class NotificationBridgeService : NotificationListenerService() {
 
         fun etiquetaDe(c: Context, paquete: String): String = runCatching {
             val pm = c.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(paquete, PackageManager.ApplicationInfoFlags.of(0))).toString()
+            pm.getApplicationLabel(pm.getApplicationInfo(paquete, 0)).toString()
         }.getOrDefault(paquete)
 
         /**

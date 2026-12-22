@@ -40,12 +40,17 @@ object CasaActualizacion {
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     private const val DESCARGAS = "https://github.com/$REPO/releases/download/"
     private val INTERVALO = TimeUnit.HOURS.toMillis(6)
+    private val REINTENTO = TimeUnit.HOURS.toMillis(1)
     private const val MAX_BYTES = 80L * 1024 * 1024
     private const val CANAL = "casa_actualizacion"
     private const val ID_NOTIF = 4714
     const val ACCION_ESTADO = "es.sergi.mensajescasa.ACTUALIZACION_ESTADO"
 
     private val enMarcha = AtomicBoolean(false)
+
+    /** Cuándo volver a probar si la última vez falló (sin red…), o 0. Sin esto, un corte de un minuto costaba 6 horas. */
+    @Volatile
+    private var reintentarEn = 0L
 
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
@@ -57,7 +62,8 @@ object CasaActualizacion {
     fun quizaComprobar(c: Context) {
         val cfg = CasaConfig(c)
         if (!cfg.actualizarSola) return
-        if (System.currentTimeMillis() - cfg.actualizacionUltima < INTERVALO) return
+        val cuando = if (reintentarEn > 0) reintentarEn else cfg.actualizacionUltima + INTERVALO
+        if (System.currentTimeMillis() < cuando) return
         comprobar(c, manual = false)
     }
 
@@ -71,7 +77,9 @@ object CasaActualizacion {
         ensureBackgroundThread {
             try {
                 buscar(ctx, manual)
+                reintentarEn = 0L
             } catch (e: Exception) {
+                reintentarEn = System.currentTimeMillis() + REINTENTO
                 estado(ctx, ctx.getString(R.string.casa_update_error, e.javaClass.simpleName))
                 CasaRegistro.anotar(ctx, "actualización: error ${e.javaClass.simpleName}: ${e.message}")
             } finally {
@@ -85,8 +93,9 @@ object CasaActualizacion {
 
     private fun buscar(c: Context, manual: Boolean) {
         val cfg = CasaConfig(c)
+        val r = ultimaRelease()
         cfg.actualizacionUltima = System.currentTimeMillis()
-        val r = ultimaRelease() ?: return estado(c, c.getString(R.string.casa_update_none_found))
+        if (r == null) return estado(c, c.getString(R.string.casa_update_none_found))
         val instalada = BuildConfig.VERSION_CODE.toLong()
         // sin versionCode en la release, el nombre de la etiqueta decide si hay algo que mirar; la versión real se mira en el APK
         val nueva = r.versionCode?.let { it > instalada } ?: (r.tag.removePrefix("v") != BuildConfig.VERSION_NAME)
@@ -245,6 +254,15 @@ object CasaActualizacion {
             }
         }
         val id = instalador.createSession(params)
+        try {
+            entregar(c, instalador, id, apk, tag)
+        } catch (e: Exception) {
+            runCatching { instalador.abandonSession(id) } // si no, se queda ocupando sitio la copia a medias
+            throw e
+        }
+    }
+
+    private fun entregar(c: Context, instalador: PackageInstaller, id: Int, apk: File, tag: String) {
         instalador.openSession(id).use { s ->
             apk.inputStream().use { input ->
                 s.openWrite("mensajes-casa.apk", 0, apk.length()).use { out ->

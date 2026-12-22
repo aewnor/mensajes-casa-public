@@ -2,6 +2,9 @@ package org.fossify.messages.helpers
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -11,16 +14,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Home Assistant como «Mobile App»: la app se registra (`/api/mobile_app/registrations`), manda eventos y sensores por el
  * webhook que HA le da, y recibe los avisos por el canal push de WebSocket (ver CasaHaService). Sin cifrado Sodium.
- * Lo que no se puede enviar se encola (50 como máximo, nada de más de 30 min) y se reintenta.
+ * Lo que no sale por la red se encola (50 como máximo, nada de más de 30 min) y se reintenta; lo que HA rechaza, no.
  */
 object CasaHa {
     const val APP_ID = "es.sergi.mensajescasa"
     private const val COLA_MAX = 50
     private const val COLA_VIGENCIA_MS = 30 * 60_000L
+    private const val REINTENTO_MS = 60_000L
+    private const val TREGUA_MS = 5000L
     private val JSON = "application/json".toMediaType()
 
     val http: OkHttpClient = OkHttpClient.Builder()
@@ -29,7 +35,13 @@ object CasaHa {
 
     class Resultado(val codigo: Int, val cuerpo: String, val error: String? = null) {
         val ok get() = error == null && codigo in 200..299
+
+        /** Puede salir bien más tarde: sin red, HA arrancando o saturado. Un 400 repetido daría siempre lo mismo. */
+        val reintentable get() = error != null || codigo >= 500 || codigo == 404 || codigo == 408 || codigo == 429
     }
+
+    /** En qué quedó un envío: ha llegado a HA, espera en la cola o no se va a mandar. */
+    enum class Envio { ENVIADO, EN_COLA, RECHAZADO }
 
     /** Aviso si la URL es `http://` y no parece de la red local. */
     fun avisoUrl(url: String): String? {
@@ -112,8 +124,9 @@ object CasaHa {
         var ultimo = Resultado(0, "", "sin URL")
         for (u in urlsWebhook(cfg)) {
             ultimo = post(u, cuerpo)
-            if (ultimo.error == null && ultimo.codigo != 404 && ultimo.codigo < 500) break
+            if (!ultimo.reintentable) break
         }
+        treguaHasta = if (ultimo.reintentable) SystemClock.elapsedRealtime() + TREGUA_MS else 0L
         if (ultimo.codigo == 410) {
             cfg.haBorrarRegistro()
             CasaRegistro.anotar(c, "ha: el registro se borró en HA (410): hay que registrar de nuevo")
@@ -121,23 +134,28 @@ object CasaHa {
         return ultimo
     }
 
-    /** Envía una petición al webhook; si falla por la red la deja en la cola. true si salió. */
-    fun enviar(c: Context, tipo: String, data: Any, encolar: Boolean = true): Boolean {
+    /** Tras un fallo de red, lo siguiente va directo a la cola: una respuesta son tres envíos y cada uno esperaría lo suyo. */
+    @Volatile
+    private var treguaHasta = 0L
+
+    /** Envía una petición al webhook; si falla por la red la deja en la cola. */
+    fun enviar(c: Context, tipo: String, data: Any, encolar: Boolean = true): Envio {
         val cfg = CasaConfig(c)
-        if (!cfg.haMobileApp || !cfg.haRegistrado) return false
+        if (!cfg.haMobileApp || !cfg.haRegistrado) return Envio.RECHAZADO
         // lo encolado sale antes: si no, un estado viejo de la cola pisaría al nuevo en HA
-        if (encolar && pendientes(c) > 0 && !vaciarCola(c)) {
+        if (encolar && pendientes(c) > 0 && (SystemClock.elapsedRealtime() < treguaHasta || !vaciarCola(c))) {
             cola(c, tipo, data)
-            return false
+            return Envio.EN_COLA
         }
         val r = postWebhook(c, tipo, data)
-        if (r.ok) return true
-        if (encolar && (r.error != null || r.codigo >= 500 || r.codigo == 404)) cola(c, tipo, data)
-        CasaRegistro.anotar(c, "ha: $tipo no enviado (" + (r.error ?: "HTTP ${r.codigo}") + ")" + if (encolar) ", en cola" else "")
-        return false
+        if (r.ok) return Envio.ENVIADO
+        val enCola = encolar && r.reintentable
+        if (enCola) cola(c, tipo, data)
+        CasaRegistro.anotar(c, "ha: $tipo no enviado (" + (r.error ?: "HTTP ${r.codigo}") + ")" + if (enCola) ", en cola" else "")
+        return if (enCola) Envio.EN_COLA else Envio.RECHAZADO
     }
 
-    fun evento(c: Context, tipoEvento: String, datos: JSONObject): Boolean =
+    fun evento(c: Context, tipoEvento: String, datos: JSONObject): Envio =
         enviar(c, "fire_event", JSONObject().put("event_type", tipoEvento).put("event_data", datos))
 
     // ---- sensores
@@ -190,19 +208,19 @@ object CasaHa {
 
     private fun ahora() = System.currentTimeMillis() / 1000
 
-    fun respuesta(c: Context, id: String, de: String, texto: String): Boolean {
+    fun respuesta(c: Context, id: String, de: String, texto: String): Envio {
         val d = JSONObject().put("id", id).put("de", de).put("texto", texto).put("ts", ahora())
-        val ok = evento(c, "mensajes_casa_respuesta", d)
+        val r = evento(c, "mensajes_casa_respuesta", d)
         estado(c, "ultima_respuesta", "sensor", texto.take(255), d)
         preguntaPendiente(c, "")
-        return ok
+        return r
     }
 
-    fun comando(c: Context, id: String, contacto: String, de: String, texto: String): Boolean {
+    fun comando(c: Context, id: String, contacto: String, de: String, texto: String): Envio {
         val d = JSONObject().put("id", id).put("contacto", contacto).put("de", de).put("texto", texto).put("ts", ahora())
-        val ok = evento(c, "mensajes_casa_comando", d)
+        val r = evento(c, "mensajes_casa_comando", d)
         estado(c, "ultimo_comando", "sensor", texto.take(255), d)
-        return ok
+        return r
     }
 
     // ---- Assist: la frase la entiende Home Assistant («encender calefacción») y contesta
@@ -268,7 +286,7 @@ object CasaHa {
     }
 
     fun prueba(c: Context, origen: String): Boolean =
-        evento(c, "mensajes_casa_test", JSONObject().put("ts", ahora()).put("origen", origen))
+        evento(c, "mensajes_casa_test", JSONObject().put("ts", ahora()).put("origen", origen)) == Envio.ENVIADO
 
     // ---- cola de envíos pendientes
 
@@ -278,41 +296,62 @@ object CasaHa {
     private fun leerCola(c: Context): MutableList<JSONObject> {
         val a = runCatching { JSONArray(ficheroCola(c).readText()) }.getOrDefault(JSONArray())
         val limite = System.currentTimeMillis() - COLA_VIGENCIA_MS
-        return (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optLong("t") > limite }.toMutableList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optLong("t") > limite && it.has("data") }.toMutableList()
     }
 
     @Synchronized
     private fun guardarCola(c: Context, l: List<JSONObject>) {
         val a = JSONArray()
         l.takeLast(COLA_MAX).forEach { a.put(it) }
-        runCatching { ficheroCola(c).writeText(a.toString()) }
+        runCatching { ficheroCola(c).cambiarPor(c, a.toString()) }
     }
 
     @Synchronized
     private fun cola(c: Context, tipo: String, data: Any) {
         guardarCola(c, leerCola(c).apply { add(JSONObject().put("tipo", tipo).put("data", data).put("t", System.currentTimeMillis())) })
+        reintentarLuego(c)
+    }
+
+    @Synchronized
+    private fun quitarDeCola(c: Context, e: JSONObject) {
+        val l = leerCola(c)
+        val i = l.indexOfFirst { it.toString() == e.toString() }
+        if (i >= 0) l.removeAt(i)
+        guardarCola(c, l)
+    }
+
+    private val reintento = AtomicBoolean(false)
+
+    /** Si solo falló el webhook y el canal push sigue abierto, nadie más vaciaría la cola: se prueba cada minuto. */
+    private fun reintentarLuego(c: Context) {
+        if (!reintento.compareAndSet(false, true)) return
+        val app = c.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({
+            reintento.set(false)
+            CasaHilos.ha.lanzar(app) { if (!vaciarCola(app) && CasaConfig(app).haRegistrado) reintentarLuego(app) }
+        }, REINTENTO_MS)
     }
 
     fun pendientes(c: Context): Int = leerCola(c).size
 
-    /** Reintenta lo encolado, por orden; se para al primer fallo. Lo llama el servicio con backoff. */
-    @Synchronized
-    fun vaciarCola(c: Context): Boolean {
-        val l = leerCola(c)
-        if (l.isEmpty()) return true
-        val cfg = CasaConfig(c)
-        if (!cfg.haMobileApp || !cfg.haRegistrado) return false
-        while (l.isNotEmpty()) {
-            val it = l.first()
-            val r = postWebhook(c, it.getString("tipo"), it.get("data"))
-            if (!r.ok) {
-                guardarCola(c, l)
-                return false
-            }
-            l.removeAt(0)
+    private val vaciando = Any()
+
+    /**
+     * Reintenta lo encolado, por orden; se para si no hay red y salta lo que HA rechaza (se quedaba delante de todo lo demás
+     * hasta caducar). Tiene su propio cerrojo: con el del fichero cogido, la pantalla «Casa» se congelaba durante la petición.
+     */
+    fun vaciarCola(c: Context): Boolean = synchronized(vaciando) {
+        var enviados = 0
+        while (true) {
+            val e = leerCola(c).firstOrNull() ?: break
+            val cfg = CasaConfig(c)
+            if (!cfg.haMobileApp || !cfg.haRegistrado) return@synchronized false
+            val r = postWebhook(c, e.optString("tipo"), e.get("data"))
+            if (r.reintentable || r.codigo == 410) return@synchronized false
+            if (r.ok) enviados++ else CasaRegistro.anotar(c, "ha: ${e.optString("tipo")} de la cola rechazado (HTTP ${r.codigo})")
+            quitarDeCola(c, e)
         }
-        guardarCola(c, l)
-        CasaRegistro.anotar(c, "ha: cola enviada")
-        return true
+        if (enviados > 0) CasaRegistro.anotar(c, "ha: cola enviada")
+        true
     }
 }

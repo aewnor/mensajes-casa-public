@@ -2,7 +2,7 @@ package org.fossify.messages.helpers
 
 import android.content.Context
 
-/** Lo que pasa cuando llega un aviso de fuera (broadcast o MQTT): lo mismo para los dos caminos. */
+/** Lo que pasa cuando llega un aviso de fuera (broadcast o canal push de Home Assistant): lo mismo para los dos caminos. */
 object CasaAvisos {
     const val DESCARTADO = 5
     const val ANTIGUO = 6
@@ -29,11 +29,10 @@ object CasaAvisos {
             cfg.ultimoAviso("$origen: descartado, no vas en el coche")
             return DESCARTADO
         }
+        // lo que se acabe de dictar es para la pregunta anterior: se reparte antes de poner la nueva
+        if (id.isNotEmpty()) CasaVigilante.revisar(c)
         val r = CasaSms.insertar(c, de, texto)
-        if (r == CasaSms.OK && id.isNotEmpty()) {
-            CasaVigilante.marcarInicio(c)
-            CasaVigilante.guardarPregunta(c, id, de)
-        }
+        if (r == CasaSms.OK && id.isNotEmpty()) CasaVigilante.guardarPregunta(c, id, de)
         cfg.ultimoAviso(
             "$origen: " + when (r) {
                 CasaSms.OK -> "guardado como SMS de «$de»" + if (id.isNotEmpty()) " (pregunta $id)" else ""

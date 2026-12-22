@@ -30,7 +30,7 @@ class App : FossifyApp() {
             }
         }
 
-        org.fossify.messages.helpers.CasaVigilante.iniciar(this)
+        runCatching { org.fossify.messages.helpers.CasaVigilante.iniciar(this) }
         runCatching { org.fossify.messages.helpers.CasaBluetooth.vigilar(this) }
         ensureBackgroundThread {
             rescheduleAllScheduledMessages()

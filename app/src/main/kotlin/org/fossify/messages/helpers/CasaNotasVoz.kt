@@ -74,7 +74,7 @@ object CasaNotasVoz {
         val inicio = System.currentTimeMillis()
         ensureBackgroundThread {
             val uri = try {
-                esperarFichero(c, t.desde)
+                conMovilDespierto(c, ESPERA_FICHERO_MS + PASO_MS) { esperarFichero(c, t.desde) }
             } catch (e: Exception) {
                 CasaRegistro.anotar(c, "audio de WhatsApp: no se pudo leer la carpeta ($e)")
                 null

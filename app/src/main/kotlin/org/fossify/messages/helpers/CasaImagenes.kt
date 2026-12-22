@@ -28,6 +28,7 @@ object CasaImagenes {
     private const val ESPERA_FICHERO_MS = 30_000L
     private const val PASO_MS = 1_500L
     private const val MARGEN_MS = 30_000L
+    private const val MAX_DESPIERTO_MS = 2 * 60_000L
     private const val MAX_TEXTO = 500
     private val EXTENSIONES = Regex("\\.(jpe?g|png|webp)$", RegexOption.IGNORE_CASE)
     /** Lo que pone WhatsApp detrás de 📷 cuando la foto no lleva pie (es/ca/en). */
@@ -73,14 +74,7 @@ object CasaImagenes {
         val desde = System.currentTimeMillis() - MARGEN_MS
         cola.execute {
             val texto = try {
-                val porAviso = adjunta?.let { u -> runCatching { reconocer(app, u) }.getOrNull() }
-                porAviso ?: if (buscarEnCarpeta && activa(CasaConfig(app))) {
-                    val u = esperarFichero(app, desde)
-                    if (u == null) {
-                        CasaRegistro.anotar(app, "imagen: no apareció el fichero; va el aviso sin texto")
-                        null
-                    } else reconocer(app, u)
-                } else null
+                conMovilDespierto(app, MAX_DESPIERTO_MS) { sacarTexto(app, adjunta, buscarEnCarpeta, desde) }
             } catch (e: Exception) {
                 CasaRegistro.anotar(app, "imagen: no se pudo leer el texto ($e)")
                 null
@@ -89,6 +83,14 @@ object CasaImagenes {
                 ?.let { if (it.length > MAX_TEXTO) it.substring(0, MAX_TEXTO) + "…" else it }
             alAcabar(limpio)
         }
+    }
+
+    private fun sacarTexto(c: Context, adjunta: Uri?, buscarEnCarpeta: Boolean, desde: Long): String? {
+        adjunta?.let { u -> runCatching { reconocer(c, u) }.getOrNull() }?.let { return it }
+        if (!buscarEnCarpeta || !activa(CasaConfig(c))) return null
+        val u = esperarFichero(c, desde)
+        if (u == null) CasaRegistro.anotar(c, "imagen: no apareció el fichero; va el aviso sin texto")
+        return u?.let { reconocer(c, it) }
     }
 
     private fun reconocer(c: Context, uri: Uri): String {

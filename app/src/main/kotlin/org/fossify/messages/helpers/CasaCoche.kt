@@ -23,11 +23,11 @@ object CasaCoche {
     @Volatile
     private var nombre = ""
 
-    fun conectado(c: Context, coche: String) {
+    fun conectado(c: Context, coche: String, yaEstaba: Boolean = false) {
         val cfg = CasaConfig(c)
         nombre = coche
-        cfg.silenciado = false
-        CasaRegistro.anotar(c, "coche: conectado «$coche»")
+        if (!yaEstaba) cfg.silenciado = false
+        CasaRegistro.anotar(c, if (yaEstaba) "coche: ya estaba conectado «$coche»" else "coche: conectado «$coche»")
         if (cfg.avisoCoche) mostrar(c, cfg)
     }
 

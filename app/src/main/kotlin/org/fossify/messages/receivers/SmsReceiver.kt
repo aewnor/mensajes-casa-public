@@ -22,6 +22,7 @@ import org.fossify.messages.extensions.messagesDB
 import org.fossify.messages.extensions.shouldUnarchive
 import org.fossify.messages.extensions.showReceivedMessageNotification
 import org.fossify.messages.extensions.updateConversationArchivedStatus
+import org.fossify.messages.helpers.CasaRegistro
 import org.fossify.messages.helpers.ReceiverUtils.isMessageFilteredOut
 import org.fossify.messages.helpers.refreshConversations
 import org.fossify.messages.helpers.refreshMessages
@@ -49,7 +50,10 @@ class SmsReceiver : BroadcastReceiver() {
                 // aviso del operador cuando falla la respuesta dictada en el coche: ni se guarda ni se anuncia
                 val plano = java.text.Normalizer.normalize(body, java.text.Normalizer.Form.NFD)
                     .replace(Regex("\\p{M}+"), "").lowercase()
-                if (plano.contains("numero de destino no es valido")) return@ensureBackgroundThread
+                if (plano.contains("numero de destino no es valido")) {
+                    CasaRegistro.anotar(appContext, "sms: descartado el aviso del operador de número no válido")
+                    return@ensureBackgroundThread
+                }
                 if (appContext.isNumberBlocked(address)) return@ensureBackgroundThread
                 if (appContext.baseConfig.blockUnknownNumbers) {
                     val privateCursor =

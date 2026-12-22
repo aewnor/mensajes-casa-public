@@ -8,6 +8,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.messages.helpers.CasaConfig
 import org.fossify.messages.helpers.CasaSms
 import org.fossify.messages.helpers.CasaAvisos
+import org.fossify.messages.helpers.CasaRegistro
 
 /**
  * Un SMS desde fuera (p. ej. Home Assistant con la app Companion: notify «command_broadcast_intent») que entra en la bandeja
@@ -19,7 +20,7 @@ import org.fossify.messages.helpers.CasaAvisos
  *  - id: identificador de pregunta; lo siguiente que se escriba desde el coche se manda a Home Assistant con ese id;
  *  - aviso: si vale 1, solo se deja si el móvil va en el coche (con «solo en el coche» o con el nombre del Bluetooth puesto);
  * Resultado (para quien lo mande ordenado): 1 guardado, 2 no es la app de SMS predeterminada, 3 error, 4 clave incorrecta,
- * 5 descartado (aviso fuera del coche).
+ * 5 descartado (aviso fuera del coche o silenciado), 6 descartado por antiguo.
  */
 class CasaReceiver : BroadcastReceiver() {
 
@@ -60,7 +61,10 @@ class CasaReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         ensureBackgroundThread {
             try {
-                val r = CasaAvisos.procesar(app, "broadcast", address, body, id, soloCoche, ts)
+                val r = runCatching { CasaAvisos.procesar(app, "broadcast", address, body, id, soloCoche, ts) }.getOrElse {
+                    CasaRegistro.anotar(app, "broadcast: error interno (${it.javaClass.simpleName})")
+                    CasaSms.ERROR
+                }
                 pending.setResult(r, "predeterminada=${CasaSms.esPredeterminada(app)}", null)
             } finally {
                 pending.finish()

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.Settings
@@ -13,6 +14,8 @@ import android.text.InputType
 import android.text.format.DateFormat
 import android.view.LayoutInflater
 import android.widget.EditText
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.updateTextColors
@@ -27,6 +30,7 @@ import org.fossify.messages.databinding.ItemCasaHeaderBinding
 import org.fossify.messages.databinding.ItemCasaMessageBinding
 import org.fossify.messages.helpers.CasaActualizacion
 import org.fossify.messages.helpers.CasaBluetooth
+import org.fossify.messages.helpers.CasaChats
 import org.fossify.messages.helpers.CasaCoche
 import org.fossify.messages.helpers.CasaConfig
 import org.fossify.messages.helpers.CasaHistorial
@@ -50,6 +54,7 @@ import org.fossify.messages.services.NotificationBridgeService
 class CasaActivity : SimpleActivity() {
     private companion object {
         const val PRUEBA_ID = 4713 // 4712 es el aviso del coche (CasaCoche)
+        const val PERMISO_BLUETOOTH = 2
     }
 
     private val binding by viewBinding(ActivityCasaBinding::inflate)
@@ -110,14 +115,17 @@ class CasaActivity : SimpleActivity() {
     private fun accesoConcedido(): Boolean =
         Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty().contains(packageName)
 
+    /** Una pantalla de ajustes de Android (en algún móvil puede no existir). */
+    private fun abrirAjustes(accion: String) {
+        runCatching { startActivity(Intent(accion)) }.onFailure { toast(org.fossify.commons.R.string.no_app_found) }
+    }
+
     private fun setupAjustes() { binding.apply {
         casaAccess.text = getString(if (accesoConcedido()) R.string.casa_on else R.string.casa_off)
-        casaAccessHolder.setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        casaAccessHolder.setOnClickListener { abrirAjustes(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
 
         casaDefault.text = getString(if (CasaSms.esPredeterminada(this@CasaActivity)) R.string.casa_on else R.string.casa_off_default)
-        casaDefaultHolder.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-        }
+        casaDefaultHolder.setOnClickListener { abrirAjustes(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS) }
 
         casaWhatsapp.isChecked = cfg.puente
         casaWhatsappHolder.setOnClickListener {
@@ -239,7 +247,9 @@ class CasaActivity : SimpleActivity() {
         casaHaOnHolder.setOnClickListener {
             casaHaOn.toggle()
             cfg.haModo = if (casaHaOn.isChecked) "mobile_app" else "heredado"
-            if (cfg.haMobileApp && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (cfg.haMobileApp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
                 toast(R.string.casa_notif_permission)
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
             }
@@ -359,7 +369,7 @@ class CasaActivity : SimpleActivity() {
     private fun elegirBluetooth() {
         if (!CasaBluetooth.tienePermiso(this)) {
             toast(R.string.casa_bt_permission)
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 2)
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), PERMISO_BLUETOOTH)
             return
         }
         val lista = CasaBluetooth.emparejados(this)
@@ -374,10 +384,18 @@ class CasaActivity : SimpleActivity() {
             .setMultiChoiceItems(lista.map { "${it.nombre}  (${it.mac})" }.toTypedArray(), estado) { _, i, on -> estado[i] = on }
             .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ ->
                 cfg.bluetoothDispositivos(lista.filterIndexed { i, _ -> estado[i] })
+                CasaBluetooth.releer(this)
                 setupAjustes()
             }
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
             .show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != PERMISO_BLUETOOTH || !CasaBluetooth.tienePermiso(this)) return
+        CasaBluetooth.releer(this)
+        elegirBluetooth()
     }
 
     private fun setupPruebas(): Unit = with(binding) {
@@ -394,7 +412,7 @@ class CasaActivity : SimpleActivity() {
                 cfg.ultimoAviso("prueba SMS local: $t")
                 runOnUiThread {
                     casaTestSms.text = t
-                    if (r == CasaSms.NO_PREDETERMINADA) startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                    if (r == CasaSms.NO_PREDETERMINADA) abrirAjustes(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
                     pintarRegistro()
                 }
             }
@@ -407,7 +425,7 @@ class CasaActivity : SimpleActivity() {
                     !cfg.haMobileApp -> "Error: activa la integración Mobile App"
                     !cfg.haRegistrado -> "Error: el dispositivo no está registrado en HA"
                     CasaHa.prueba(this@CasaActivity, "boton") -> "OK: evento mensajes_casa_test enviado · push " + CasaHaService.estadoGlobal
-                    else -> "Error: no se pudo enviar el evento (queda en cola)"
+                    else -> "Error: no se pudo enviar el evento (mira el registro)"
                 }
                 cfg.ultimoAviso("prueba HA: $t")
                 runOnUiThread {
@@ -440,11 +458,11 @@ class CasaActivity : SimpleActivity() {
         binding.casaTestNotif.text = "…"
         val nm = getSystemService(android.app.NotificationManager::class.java)
         nm.createNotificationChannel(android.app.NotificationChannel("prueba", getString(R.string.casa_test_channel), android.app.NotificationManager.IMPORTANCE_LOW))
-        val persona = android.app.Person.Builder().setName("Prueba").build()
-        val yo = android.app.Person.Builder().setName("Yo").build()
-        val estilo = android.app.Notification.MessagingStyle(yo)
+        val persona = Person.Builder().setName("Prueba").build()
+        val yo = Person.Builder().setName("Yo").build()
+        val estilo = NotificationCompat.MessagingStyle(yo)
             .addMessage("Mensaje de prueba del lector de notificaciones", System.currentTimeMillis(), persona)
-        val n = android.app.Notification.Builder(this, "prueba")
+        val n = NotificationCompat.Builder(this, "prueba")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Prueba")
             .setStyle(estilo)
@@ -521,9 +539,9 @@ class CasaActivity : SimpleActivity() {
         }
     }
 
-    /** La conversación de una clave sin repetidos: mismo paquete y mismo nombre limpio, sin mayúsculas. */
+    /** La conversación de una clave sin repetidos; aquí cada app va aparte, no en un «Otros» común. */
     private fun grupoDe(clave: String): String =
-        if (clave.startsWith("@")) clave else clave.substringBefore('|') + "|" + CasaConfig.nombreLimpio(clave.substringAfter('|')).lowercase()
+        if (clave.startsWith("@")) clave else CasaChats.grupoDe(clave)
 
     private fun pintarListas() {
         ensureBackgroundThread {
@@ -556,7 +574,7 @@ class CasaActivity : SimpleActivity() {
                         val nombre = CasaConfig.nombreLimpio(grupo[0].substringAfter('|'))
                         apodos[grupo[0]]?.let { item.casaChatSwitch.text = "$nombre · $it" }
                         val apodo = android.view.View.OnLongClickListener {
-                            org.fossify.messages.helpers.CasaChats.editarApodo(this, cfg, paquete, nombre) { pintarListas() }
+                            CasaChats.editarApodo(this, cfg, paquete, nombre) { pintarListas() }
                             true
                         }
                         item.root.setOnLongClickListener(apodo)

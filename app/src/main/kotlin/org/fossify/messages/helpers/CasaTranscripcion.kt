@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
@@ -57,8 +58,14 @@ object CasaTranscripcion {
     private const val TIMEOUT_EXTRA_MS = 60_000L
     private const val TIMEOUT_US = 10_000L
 
+    /** Decodificar 5 minutos de audio son unos segundos; un fichero cortado puede no acabar nunca. */
+    private const val MAX_DECODIFICAR_MS = 60_000L
+    private const val MAX_DESPIERTO_MS = 3 * 60_000L
+    private const val MAX_GUARDADAS = 500
+
     private val handler = Handler(Looper.getMainLooper())
     private val oyentes = mutableMapOf<String, (Resultado) -> Unit>()
+    @Volatile
     private var enCurso: String? = null
     private var alAcabarActual: ((Resultado) -> Unit)? = null
     private var guardarActual = true
@@ -98,6 +105,16 @@ object CasaTranscripcion {
         }
     }
 
+    /** Una cada vez: apunta la que empieza, o false si ya hay otra. */
+    @Synchronized
+    private fun reservar(clave: String, guardar: Boolean, alAcabar: ((Resultado) -> Unit)?): Boolean {
+        if (enCurso != null) return false
+        enCurso = clave
+        alAcabarActual = alAcabar
+        guardarActual = guardar
+        return true
+    }
+
     private fun rechazar(clave: String, r: Resultado, alAcabar: ((Resultado) -> Unit)?) {
         avisar(clave, r)
         if (alAcabar != null) handler.post { alAcabar(r) }
@@ -106,39 +123,27 @@ object CasaTranscripcion {
     /** Con el reconocedor propio: no necesita micrófono ni tener la app delante. */
     private fun transcribirVosk(c: Context, uri: Uri, idioma: String, guardar: Boolean, alAcabar: ((Resultado) -> Unit)?) {
         val clave = uri.toString()
-        if (enCurso != null) {
+        if (!reservar(clave, guardar, alAcabar)) {
             rechazar(clave, Resultado.Ocupado, alAcabar)
             return
         }
-        enCurso = clave
-        alAcabarActual = alAcabar
-        guardarActual = guardar
         val app = c.applicationContext
         ensureBackgroundThread {
-            // con la pantalla apagada el móvil podría dormirse a mitad: se le mantiene despierto como mucho 3 minutos
-            val despierto = (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
-                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "mensajescasa:transcripcion")
-                .apply { setReferenceCounted(false); acquire(3 * 60_000L) }
             val r = try {
-                val pcm = decodificar(app, uri)
-                if (pcm == null || pcm.isEmpty()) {
-                    Resultado.Error
-                } else {
-                    val texto = CasaVosk.transcribir(app, idioma, pcm)
-                    when {
-                        texto == null -> Resultado.NoDisponible
-                        texto.isBlank() -> Resultado.SinVoz
-                        else -> Resultado.Texto(texto)
-                    }
-                }
+                conMovilDespierto(app, MAX_DESPIERTO_MS) { reconocer(app, uri, idioma) }
             } catch (e: Throwable) {
                 CasaRegistro.anotar(app, "reconocedor de voz: falló ($e)")
                 Resultado.Error
-            } finally {
-                runCatching { despierto.release() }
             }
             handler.post { terminar(app, clave, r) }
         }
+    }
+
+    private fun reconocer(c: Context, uri: Uri, idioma: String): Resultado {
+        val pcm = decodificar(c, uri)
+        if (pcm == null || pcm.isEmpty()) return Resultado.Error
+        val texto = CasaVosk.transcribir(c, idioma, pcm) ?: return Resultado.NoDisponible
+        return if (texto.isBlank()) Resultado.SinVoz else Resultado.Texto(texto)
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -148,18 +153,15 @@ object CasaTranscripcion {
             rechazar(clave, Resultado.NoDisponible, alAcabar)
             return
         }
-        if (enCurso != null) {
+        if (!reservar(clave, guardar, alAcabar)) {
             rechazar(clave, Resultado.Ocupado, alAcabar)
             return
         }
-        enCurso = clave
-        alAcabarActual = alAcabar
-        guardarActual = guardar
         val app = c.applicationContext
         ensureBackgroundThread {
             val pcm = try {
                 decodificar(app, uri)
-            } catch (_: Exception) {
+            } catch (_: Throwable) { // también si no cabe en memoria: si no se llega a terminar(), todo lo demás sale «Ocupado»
                 null
             }
             handler.post {
@@ -183,15 +185,23 @@ object CasaTranscripcion {
     }
 
     private fun terminar(c: Context, clave: String, r: Resultado) {
-        if (r is Resultado.Texto && guardarActual) prefs(c).edit().putString(clave, r.texto).apply()
-        val alAcabar = alAcabarActual
-        if (enCurso == clave) {
-            enCurso = null
-            alAcabarActual = null
-            guardarActual = true
+        val alAcabar = synchronized(this) {
+            if (r is Resultado.Texto && guardarActual) guardar(c, clave, r.texto)
+            alAcabarActual.also {
+                enCurso = null
+                alAcabarActual = null
+                guardarActual = true
+            }
         }
         avisar(clave, r)
         if (alAcabar != null) handler.post { alAcabar(r) }
+    }
+
+    private fun guardar(c: Context, clave: String, texto: String) {
+        val e = prefs(c).edit().putString(clave, texto)
+        // los URI acaban en el número del adjunto: los más bajos son los más viejos
+        prefs(c).all.keys.sortedWith(compareBy({ it.length }, { it })).dropLast(MAX_GUARDADAS).forEach { if (it != clave) e.remove(it) }
+        e.apply()
     }
 
     /** Idiomas a probar: el del teléfono si es español o catalán, y si no o no está, español. */
@@ -218,6 +228,8 @@ object CasaTranscripcion {
         private val timeout = Runnable { acabar(if (texto.isNotBlank()) null else Resultado.Error) }
 
         fun empezar() {
+            // si la consulta no contesta, sin esto se quedaría «Ocupado» para siempre
+            handler.postDelayed(timeout, TIMEOUT_EXTRA_MS)
             val candidatos = candidatos()
             reconocedor.checkRecognitionSupport(intent(candidatos.first(), null), c.mainExecutor, object : RecognitionSupportCallback {
                 override fun onSupportResult(s: RecognitionSupport) {
@@ -277,6 +289,7 @@ object CasaTranscripcion {
             reconocedor.setRecognitionListener(oyente(idioma))
             reconocedor.startListening(intent(idioma, par[0]))
             escribir(par[1])
+            handler.removeCallbacks(timeout)
             handler.postDelayed(timeout, pcm.size * 1000L / RATE + TIMEOUT_EXTRA_MS)
         }
 
@@ -385,10 +398,13 @@ object CasaTranscripcion {
             decoder.configure(formato, null, null, 0)
             decoder.start()
 
+            // se remuestrea al vuelo: guardar antes 5 minutos a 48 kHz ocupaba decenas de megas
             val salida = Muestras()
+            var remuestreo = Remuestreo(rate, RATE, salida)
             val info = MediaCodec.BufferInfo()
             var finEntrada = false
-            while (true) {
+            val limite = SystemClock.elapsedRealtime() + MAX_DECODIFICAR_MS
+            while (SystemClock.elapsedRealtime() < limite) {
                 if (!finEntrada) {
                     val entrada = decoder.dequeueInputBuffer(TIMEOUT_US)
                     if (entrada >= 0) {
@@ -409,17 +425,18 @@ object CasaTranscripcion {
                     canales = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     flotante = f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
                         f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                    remuestreo = Remuestreo(rate, RATE, salida)
                 } else if (idx >= 0) {
                     val buf = decoder.getOutputBuffer(idx)!!.order(ByteOrder.nativeOrder())
                     buf.position(info.offset)
                     buf.limit(info.offset + info.size)
-                    leerMono(buf, canales, flotante, salida)
+                    leerMono(buf, canales, flotante, remuestreo)
                     decoder.releaseOutputBuffer(idx, false)
-                    val lleno = salida.size >= MAX_SEGUNDOS.toLong() * rate
+                    val lleno = salida.size >= MAX_SEGUNDOS * RATE
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || lleno) break
                 }
             }
-            return remuestrear(salida.toArray(), rate, RATE)
+            return salida.toArray()
         } finally {
             try {
                 codec?.stop()
@@ -430,7 +447,7 @@ object CasaTranscripcion {
         }
     }
 
-    private fun leerMono(buf: ByteBuffer, canales: Int, flotante: Boolean, salida: Muestras) {
+    private fun leerMono(buf: ByteBuffer, canales: Int, flotante: Boolean, salida: Remuestreo) {
         val ch = canales.coerceAtLeast(1)
         if (flotante) {
             val f = buf.asFloatBuffer()
@@ -449,36 +466,54 @@ object CasaTranscripcion {
         }
     }
 
-    /** Cambio de frecuencia sencillo: media por ventana al bajar, interpolación lineal al subir. Basta para voz. */
-    private fun remuestrear(entrada: ShortArray, de: Int, a: Int): ShortArray {
-        if (de == a || entrada.isEmpty() || de <= 0) return entrada
-        val ratio = de.toDouble() / a
-        val n = (entrada.size / ratio).toInt()
-        val salida = ShortArray(n)
-        for (i in 0 until n) {
-            salida[i] = if (ratio > 1) {
-                val ini = (i * ratio).toInt()
-                val fin = min(((i + 1) * ratio).toInt(), entrada.size).coerceAtLeast(ini + 1)
-                var suma = 0L
-                for (j in ini until fin) suma += entrada[j]
-                (suma / (fin - ini)).toInt().toShort()
-            } else {
-                val pos = i * ratio
-                val j = pos.toInt()
-                val a0 = entrada[j]
-                val a1 = entrada[min(j + 1, entrada.size - 1)]
-                (a0 + (a1 - a0) * (pos - j)).toInt().toShort()
-            }
-        }
-        return salida
+    internal fun interface Salida {
+        fun add(v: Short)
     }
 
-    private class Muestras {
+    /**
+     * Cambio de frecuencia sencillo, muestra a muestra: media por ventana al bajar, interpolación lineal al subir. Basta para voz.
+     */
+    internal class Remuestreo(de: Int, a: Int, private val salida: Salida) {
+        private val ratio = if (de <= 0) 1.0 else de.toDouble() / a
+        private var leidas = 0L
+        private var escritas = 0L
+        private var suma = 0L
+        private var cuenta = 0
+        private var anterior: Short = 0
+
+        fun add(v: Short) {
+            if (ratio >= 1) bajar(v) else subir(v)
+        }
+
+        private fun bajar(v: Short) {
+            suma += v
+            cuenta++
+            leidas++
+            if (leidas < ((escritas + 1) * ratio).toLong()) return
+            salida.add((suma / cuenta).toInt().toShort())
+            escritas++
+            suma = 0
+            cuenta = 0
+        }
+
+        private fun subir(v: Short) {
+            // las que caen entre la muestra anterior y esta
+            while (leidas > 0 && escritas * ratio < leidas) {
+                val parte = escritas * ratio - (leidas - 1)
+                salida.add((anterior + (v - anterior) * parte).toInt().toShort())
+                escritas++
+            }
+            anterior = v
+            leidas++
+        }
+    }
+
+    private class Muestras : Salida {
         private var datos = ShortArray(RATE * 8)
         var size = 0
             private set
 
-        fun add(v: Short) {
+        override fun add(v: Short) {
             if (size == datos.size) datos = datos.copyOf(datos.size * 2)
             datos[size++] = v
         }

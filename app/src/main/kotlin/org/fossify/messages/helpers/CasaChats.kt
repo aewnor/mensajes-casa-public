@@ -57,7 +57,7 @@ object CasaChats {
         entrantes.forEach { e.put(JSONArray().put(it.numero).put(it.texto).put(it.t).put(it.clave)) }
         val s = JSONObject()
         salientes.forEach { (k, v) -> s.put(k.toString(), v) }
-        runCatching { fichero(c).writeText(JSONObject().put("e", e).put("s", s).toString()) }
+        runCatching { fichero(c).cambiarPor(c, JSONObject().put("e", e).put("s", s).toString()) }
     }
 
     /** Un mensaje del chat [clave] (`paquete|chat`) que se acaba de dejar en la bandeja con el número [numero]. */
