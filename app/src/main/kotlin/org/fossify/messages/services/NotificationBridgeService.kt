@@ -149,11 +149,14 @@ class NotificationBridgeService : NotificationListenerService() {
             CasaHistorial.anadir(c, CasaHistorial.Entrada(t, clave, app, nombre, quien, anotado, grupo, ok))
             return ok
         }
+        // una notificación repite los mensajes anteriores: solo los recientes y, de esos, los tres últimos (contando desde el
+        // más antiguo, tras reiniciarse la app el mensaje que acababa de llegar se quedaba fuera)
+        val ahora = System.currentTimeMillis()
+        val pasan = if (pasar) nuevos.filter { prueba || ahora - it.t < RECIENTE_MS }.takeLast(MAX_POR_AVISO).toSet() else emptySet()
         ensureBackgroundThread {
-            nuevos.forEachIndexed { i, m ->
+            nuevos.forEach { m ->
                 val (t, quien, texto) = m
-                // una notificación repite los mensajes anteriores: solo los recientes y no más de tres
-                val va = pasar && i < MAX_POR_AVISO && (prueba || System.currentTimeMillis() - t < RECIENTE_MS)
+                val va = m in pasan
                 val remitente = if (grupo) "$nombreCoche, ${cfg.nombreCoche(paquete, quien)}"
                 else cfg.apodo(paquete, nombre).ifEmpty { cfg.nombreCoche(paquete, quien) }
                 if (va && !transcribir && CasaNotasVoz.esNotaVoz(paquete, texto)) {
@@ -168,7 +171,7 @@ class NotificationBridgeService : NotificationListenerService() {
                             dejar(t, quien, cuerpo, if (transcrito != null) "$texto $transcrito" else texto)
                         }
                     }
-                    return@forEachIndexed
+                    return@forEach
                 }
                 if (va && imagenes && CasaImagenes.esImagen(paquete, texto, m.imagen)) {
                     // imagen: se lee su texto en el teléfono; sin texto (o si falla) va el aviso de siempre
@@ -180,7 +183,7 @@ class NotificationBridgeService : NotificationListenerService() {
                         } else "$remitente: ${recortar(texto, 300)}"
                         dejar(t, quien, cuerpo, if (leido != null) "$texto [$leido]" else texto)
                     }
-                    return@forEachIndexed
+                    return@forEach
                 }
                 if (va) dejar(t, quien, "$remitente: ${recortar(texto, 300)}", texto)
                 else CasaHistorial.anadir(c, CasaHistorial.Entrada(t, clave, app, nombre, quien, texto, grupo, false))

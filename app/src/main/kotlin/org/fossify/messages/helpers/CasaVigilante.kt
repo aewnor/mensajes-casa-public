@@ -21,6 +21,7 @@ import org.fossify.messages.services.NotificationBridgeService
 object CasaVigilante {
     private const val PREFS = "casa"
     private const val VALIDEZ_MS = 30 * 60_000L
+    private const val ENVIADO_HA = "enviado a Home Assistant"
     private val SALIENTES = setOf(
         Telephony.Sms.MESSAGE_TYPE_SENT, Telephony.Sms.MESSAGE_TYPE_OUTBOX, Telephony.Sms.MESSAGE_TYPE_FAILED, Telephony.Sms.MESSAGE_TYPE_QUEUED
     )
@@ -122,7 +123,7 @@ object CasaVigilante {
                     (ultima?.let { "«${it.substringAfter('|')}»" } ?: "la propia app (no hay ningún chat reciente)")
             )
             if (ultima == null) {
-                aApp(c, cfg, chat.substring(1), texto.replaceFirstChar { it.uppercase() })
+                aApp(c, cfg, de, chat.substring(1), texto.replaceFirstChar { it.uppercase() })
                 return
             }
             chat = ultima
@@ -133,8 +134,10 @@ object CasaVigilante {
             ensureBackgroundThread { CasaChats.anotarSaliente(c, id, destino) }
             val t = texto.replaceFirstChar { it.uppercase() }
             ensureBackgroundThread {
-                val r = NotificationBridgeService.responder(c, chat, t)
-                cfg.ultimoAviso("respuesta a «${chat.substringAfter('|')}»: $r")
+                val r = NotificationBridgeService.responder(c, destino, t)
+                val nombre = destino.substringAfter('|')
+                cfg.ultimoAviso("respuesta a «$nombre»: $r")
+                if (!r.startsWith("enviado")) avisarFallo(c, de, destino, cfg.nombreCoche(destino.substringBefore('|'), nombre))
             }
             return
         }
@@ -148,7 +151,10 @@ object CasaVigilante {
             ensureBackgroundThread {
                 val r = enviarComando(c, k, de, t)
                 cfg.ultimoAviso("comando «$t» para ${k.nombre} (id ${k.id}): $r")
-                if (k.respuesta) CasaSms.insertar(c, k.numero, "Enviado")
+                // «Enviado» solo si lo está; si ha fallado se dice siempre, como con Assist
+                if (r == ENVIADO_HA) {
+                    if (k.respuesta) CasaSms.insertar(c, k.numero, "Enviado")
+                } else CasaSms.insertar(c, k.numero, r.replaceFirstChar { it.uppercase() })
             }
             return
         }
@@ -162,15 +168,25 @@ object CasaVigilante {
         enviarRespuesta(c, id, de, texto)
     }
 
+    /** La respuesta no ha salido: se dice con un SMS del mismo número, porque en el coche no se ve el registro. */
+    private fun avisarFallo(c: Context, de: String, clave: String, nombre: String) {
+        val cuerpo = "No se ha enviado tu respuesta a $nombre"
+        if (CasaSms.insertar(c, de, cuerpo) == CasaSms.OK) CasaChats.anotarEntrante(c, de, cuerpo, clave)
+    }
+
     /**
      * SMS al número de una app sin chats: se le pasa con el broadcast ordenado «<paquete>.COCHE_SMS» (extra «texto»), con la
      * identidad de esta app para que la otra pueda comprobar quién lo manda, y ella contesta con una notificación que vuelve
      * como SMS. Si no lo atiende (resultado distinto de 1, o Android < 14), por el «Responder» de su última notificación.
      */
-    private fun aApp(c: Context, cfg: CasaConfig, paquete: String, t: String) {
+    private fun aApp(c: Context, cfg: CasaConfig, de: String, paquete: String, t: String) {
         val nombre = NotificationBridgeService.etiquetaDe(c, paquete)
         val porAviso = {
-            ensureBackgroundThread { cfg.ultimoAviso("a $nombre (por su aviso): ${NotificationBridgeService.responder(c, "@$paquete", t)}") }
+            ensureBackgroundThread {
+                val r = NotificationBridgeService.responder(c, "@$paquete", t)
+                cfg.ultimoAviso("a $nombre (por su aviso): $r")
+                if (!r.startsWith("enviado")) avisarFallo(c, de, "@$paquete", nombre)
+            }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             porAviso()
@@ -212,7 +228,7 @@ object CasaVigilante {
         val cfg = CasaConfig(c)
         return when {
             cfg.haMobileApp && cfg.haRegistrado ->
-                if (CasaHa.comando(c, k.id, k.nombre, de, texto)) "enviado a Home Assistant" else "no ha salido: queda en cola"
+                if (CasaHa.comando(c, k.id, k.nombre, de, texto)) ENVIADO_HA else "no ha salido: queda en cola"
             else -> "sin registro en Home Assistant: no se envió"
         }
     }
