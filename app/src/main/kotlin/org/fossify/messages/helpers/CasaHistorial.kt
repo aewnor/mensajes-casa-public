@@ -26,6 +26,10 @@ object CasaHistorial {
         }
     }
 
+    /** ¿Está ya este mensaje? Tras cerrar Android la app, una notificación repite los que ya se trataron. */
+    fun esta(c: Context, clave: String, t: Long, texto: String): Boolean =
+        todas(c).any { it.t == t && it.clave == clave && it.texto.startsWith(texto) }
+
     @Synchronized
     fun anadir(c: Context, e: Entrada) {
         val lista = todas(c).toMutableList().apply { add(e) }.takeLast(MAX)

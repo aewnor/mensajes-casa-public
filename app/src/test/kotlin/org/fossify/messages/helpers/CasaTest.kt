@@ -1,5 +1,6 @@
 package org.fossify.messages.helpers
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,6 +33,34 @@ class CasaTest {
         assertEquals(CasaChats.grupoDe("com.whatsapp|Grupo (2 mensajes)"), CasaChats.grupoDe("com.whatsapp|grupo"))
         assertFalse(CasaChats.grupoDe("com.whatsapp|Grupo") == CasaChats.grupoDe("com.whatsapp.w4b|Grupo"))
         assertEquals(CasaChats.grupoDe("@com.banco"), CasaChats.grupoDe(""))
+    }
+
+    @Test
+    fun `una app activada sin chats elegidos pasa todos`() {
+        val o = JSONObject("""{"@muse":{"n":0,"on":false},"muse|FRIDAY":{"n":1,"on":false},"wa|Ana":{"n":2,"on":true},"wa|Grupo":{"n":3,"on":false}}""")
+        assertTrue(CasaConfig.pasa(o, "muse|FRIDAY"))
+        assertTrue(CasaConfig.pasa(o, "wa|Ana"))
+        assertFalse("con uno activado, los demás siguen apagados", CasaConfig.pasa(o, "wa|Grupo"))
+        assertFalse(CasaConfig.pasa(o, "muse|No existe"))
+    }
+
+    @Test
+    fun `apagar un chat no apaga los demas ni lo revive`() {
+        val o = JSONObject("""{"muse|A":{"n":1,"on":false},"muse|B":{"n":2,"on":false}}""")
+        assertTrue(CasaConfig.elegir(o, "muse|A", false))
+        assertFalse(CasaConfig.pasa(o, "muse|A"))
+        assertTrue(CasaConfig.pasa(o, "muse|B"))
+        CasaConfig.elegir(o, "muse|B", false)
+        assertFalse(CasaConfig.pasa(o, "muse|A") || CasaConfig.pasa(o, "muse|B"))
+        assertFalse(CasaConfig.elegir(o, "muse|C", true))
+    }
+
+    @Test
+    fun `la hora de un mensaje sale en milisegundos`() {
+        val aviso = 1_798_600_000_000L
+        assertEquals(aviso, CasaConfig.horaMensaje(0, aviso))
+        assertEquals(1_798_599_999_000L, CasaConfig.horaMensaje(1_798_599_999L, aviso))
+        assertEquals(1_798_599_999_123L, CasaConfig.horaMensaje(1_798_599_999_123L, aviso))
     }
 
     @Test

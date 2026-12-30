@@ -105,6 +105,7 @@ class CasaConfig private constructor(private val ctx: Context, private val p: Sh
             val orden = claves.sortedBy { o.getJSONObject(it).optInt("n") }
             val base = o.getJSONObject(orden[0])
             val on = claves.any { o.getJSONObject(it).optBoolean("on") }
+            if (claves.any { o.getJSONObject(it).optBoolean("elegido") }) base.put("elegido", true)
             claves.forEach { o.remove(it) }
             val limpia = orden[0].substringBefore('|') + "|" + nombreLimpio(orden[0].substringAfter('|'))
             o.put(limpia, base.put("on", on))
@@ -354,13 +355,14 @@ class CasaConfig private constructor(private val ctx: Context, private val p: Sh
     @Synchronized
     fun numeroDeApp(paquete: String): String = chatsJson().optJSONObject("@$paquete")?.let { numero(it.optInt("n")) }.orEmpty()
 
+    /** ¿Pasan los mensajes de este chat? (ver [pasa]) */
     @Synchronized
-    fun chatActivo(chat: String): Boolean = chatsJson().optJSONObject(chat)?.optBoolean("on") ?: false
+    fun chatActivo(chat: String): Boolean = pasa(chatsJson(), chat)
 
     @Synchronized
     fun chatActivo(chat: String, on: Boolean) {
         val o = chatsJson()
-        o.optJSONObject(chat)?.put("on", on) ?: return
+        if (!elegir(o, chat, on)) return
         p.edit().putString("chats", o.toString()).apply()
     }
 
@@ -439,6 +441,33 @@ class CasaConfig private constructor(private val ctx: Context, private val p: Sh
         const val MAX_NUMEROS = 800
 
         fun numero(n: Int): String = String.format(Locale.ROOT, "+34900000%03d", 100 + n)
+
+        /**
+         * ¿Pasan los mensajes de [chat]? Si está activado, sí. Y también si de su app no se ha activado ni elegido ninguno: con
+         * la app activada y todos sus chats apagados de nacimiento no llegaba nada, y no había forma de saberlo (le pasó a Muse).
+         */
+        internal fun pasa(o: JSONObject, chat: String): Boolean {
+            val c = o.optJSONObject(chat) ?: return false
+            return c.optBoolean("on") || deLaApp(o, chat).none { val k = o.getJSONObject(it); k.optBoolean("on") || k.optBoolean("elegido") }
+        }
+
+        private fun deLaApp(o: JSONObject, chat: String): List<String> =
+            o.keys().asSequence().filter { it.startsWith(chat.substringBefore('|') + "|") }.toList()
+
+        /** El usuario activa o apaga [chat]; los demás de la app se quedan como estaban. Devuelve si el chat existe. */
+        internal fun elegir(o: JSONObject, chat: String, on: Boolean): Boolean {
+            val c = o.optJSONObject(chat) ?: return false
+            deLaApp(o, chat).filter { pasa(o, it) }.forEach { o.getJSONObject(it).put("on", true) }
+            c.put("on", on).put("elegido", true)
+            return true
+        }
+
+        /** La hora de un mensaje en milisegundos: hay apps que la mandan en segundos o a cero (entonces, la del aviso). */
+        internal fun horaMensaje(t: Long, delAviso: Long): Long = when {
+            t <= 0 -> delAviso
+            t < 100_000_000_000L -> t * 1000
+            else -> t
+        }
 
         /** ¿Es uno de los números ficticios de la app (chats, apps, contactos de comando)? */
         fun esFicticio(n: String): Boolean = digitos(n).startsWith("900000")

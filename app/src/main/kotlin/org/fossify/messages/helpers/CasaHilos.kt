@@ -22,6 +22,9 @@ object CasaHilos {
     /** Lo que se dicta a un chat o a una app. */
     val chats = Cola("casa-chats")
 
+    /** Notificaciones de otras apps, en el orden en que llegan. */
+    val puente = Cola("casa-puente")
+
     /** Avisos que llegan de Home Assistant, para dejarlos en la bandeja. */
     val avisos = Cola("casa-avisos")
 
